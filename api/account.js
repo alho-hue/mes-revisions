@@ -14,9 +14,11 @@ function database() {
 
 async function schema(sql) {
   if (!schemaReady) schemaReady = (async () => {
-    await sql`CREATE TABLE IF NOT EXISTS revision_accounts (id TEXT PRIMARY KEY, email TEXT NOT NULL UNIQUE, password_salt TEXT NOT NULL, password_hash TEXT NOT NULL, created_at TIMESTAMPTZ NOT NULL DEFAULT NOW())`;
+    await sql`CREATE TABLE IF NOT EXISTS revision_accounts (id TEXT PRIMARY KEY, email TEXT NOT NULL UNIQUE, display_name TEXT NOT NULL DEFAULT '', password_salt TEXT NOT NULL, password_hash TEXT NOT NULL, created_at TIMESTAMPTZ NOT NULL DEFAULT NOW())`;
+    await sql`ALTER TABLE revision_accounts ADD COLUMN IF NOT EXISTS display_name TEXT NOT NULL DEFAULT ''`;
     await sql`CREATE TABLE IF NOT EXISTS revision_sessions (token_hash TEXT PRIMARY KEY, account_id TEXT NOT NULL REFERENCES revision_accounts(id) ON DELETE CASCADE, expires_at TIMESTAMPTZ NOT NULL)`;
     await sql`CREATE TABLE IF NOT EXISTS revision_data (account_id TEXT PRIMARY KEY REFERENCES revision_accounts(id) ON DELETE CASCADE, data JSONB NOT NULL DEFAULT '{}'::jsonb, updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW())`;
+    await sql`CREATE TABLE IF NOT EXISTS revision_auth_limits (subject_hash TEXT PRIMARY KEY, window_started_at TIMESTAMPTZ NOT NULL, attempts INTEGER NOT NULL)`;
   })().catch(error => { schemaReady = null; throw error; });
   return schemaReady;
 }
@@ -25,7 +27,8 @@ function tokenHash(value) { return createHash('sha256').update(value).digest('he
 function cookieToken(req) {
   const header = String(req.headers.cookie || '');
   const pair = header.split(';').map(v => v.trim()).find(v => v.startsWith(`${COOKIE}=`));
-  return pair ? decodeURIComponent(pair.slice(COOKIE.length + 1)) : '';
+  try { return pair ? decodeURIComponent(pair.slice(COOKIE.length + 1)) : ''; }
+  catch { return ''; }
 }
 function setCookie(res, token, maxAge) {
   const secure = process.env.NODE_ENV === 'production' || String(res.req?.headers?.['x-forwarded-proto'] || '').includes('https');
@@ -43,12 +46,28 @@ function cleanSnapshot(data) {
   return result;
 }
 function response(res, code, value) { return res.status(code).json(value); }
+function databaseUnavailable(error) {
+  const code = String(error?.code || '');
+  const status = Number(error?.status || error?.statusCode || 0);
+  const message = String(error?.message || '');
+  return status === 402 || status === 503 || ['53000', '53100', '53300', '57P01', '57P03', '08001', '08006', 'ECONNRESET', 'ECONNREFUSED', 'ETIMEDOUT', 'EHOSTUNREACH', 'ENETUNREACH', 'ERR_HTTP2_STREAM_ERROR', 'SPENDING_LIMIT_EXCEEDED'].includes(code) || /HTTP 402|spending.*limit|compute.*suspend|quota.*exceed|resource.*exhaust|storage.*limit|storage quota|disk full|out of space|temporarily unavailable|connection.*refused/i.test(message);
+}
 
 async function accountFor(req, sql) {
   const token = cookieToken(req);
   if (!token) return null;
-  const rows = await sql`SELECT a.id, a.email FROM revision_sessions s JOIN revision_accounts a ON a.id = s.account_id WHERE s.token_hash = ${tokenHash(token)} AND s.expires_at > NOW() LIMIT 1`;
+  const rows = await sql`SELECT a.id, a.email, COALESCE(NULLIF(a.display_name, ''), split_part(a.email, '@', 1)) AS name FROM revision_sessions s JOIN revision_accounts a ON a.id = s.account_id WHERE s.token_hash = ${tokenHash(token)} AND s.expires_at > NOW() LIMIT 1`;
   return rows[0] || null;
+}
+
+async function allowAuthAttempt(sql, req, action) {
+  const forwarded = String(req.headers['x-real-ip'] || req.headers['x-forwarded-for'] || req.socket?.remoteAddress || 'unknown');
+  const ip = forwarded.split(',')[0].trim().slice(0, 200);
+  const limit = action === 'register' ? 5 : 20;
+  const windowMs = action === 'register' ? 60 * 60 * 1000 : 15 * 60 * 1000;
+  const subject = tokenHash(`auth:${action}:${ip}`);
+  const rows = await sql`INSERT INTO revision_auth_limits (subject_hash, window_started_at, attempts) VALUES (${subject}, NOW(), 1) ON CONFLICT (subject_hash) DO UPDATE SET attempts = CASE WHEN revision_auth_limits.window_started_at <= NOW() - (${windowMs} * INTERVAL '1 millisecond') THEN 1 ELSE revision_auth_limits.attempts + 1 END, window_started_at = CASE WHEN revision_auth_limits.window_started_at <= NOW() - (${windowMs} * INTERVAL '1 millisecond') THEN NOW() ELSE revision_auth_limits.window_started_at END WHERE revision_auth_limits.window_started_at <= NOW() - (${windowMs} * INTERVAL '1 millisecond') OR revision_auth_limits.attempts < ${limit} RETURNING attempts`;
+  return rows.length > 0;
 }
 
 module.exports = async function account(req, res) {
@@ -65,6 +84,17 @@ module.exports = async function account(req, res) {
     res.setHeader('Allow', 'GET, POST, DELETE');
     return response(res, 405, { error: 'Méthode non autorisée.' });
   }
+  if (req.method === 'DELETE') {
+    const token = cookieToken(req);
+    setCookie(res, '', 0);
+    if (token && process.env.DATABASE_URL) {
+      try {
+        const sql = database();
+        await sql`DELETE FROM revision_sessions WHERE token_hash = ${tokenHash(token)}`;
+      } catch { /* clearing the browser cookie is enough while Neon is unavailable */ }
+    }
+    return response(res, 200, { ok: true });
+  }
   try {
     const sql = database();
     await schema(sql);
@@ -75,15 +105,21 @@ module.exports = async function account(req, res) {
     if (req.method === 'POST' && ['register', 'login'].includes(action)) {
       const email = String(body.email || '').trim().toLowerCase();
       const password = String(body.password || '');
+      const name = String(body.name || '').trim().replace(/\s+/g, ' ');
       if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 254) return response(res, 400, { error: 'Adresse e-mail invalide.' });
       if (password.length < 8 || password.length > 128) return response(res, 400, { error: 'Le mot de passe doit contenir entre 8 et 128 caractères.' });
+      if (action === 'register' && (name.length < 2 || name.length > 40 || /[<>\u0000-\u001f]/.test(name))) return response(res, 400, { error: 'Entre un nom de 2 à 40 caractères.' });
+      if (!await allowAuthAttempt(sql, req, action)) {
+        res.setHeader('Retry-After', action === 'register' ? '3600' : '900');
+        return response(res, 429, { error: 'Trop de tentatives depuis cette connexion. Attends un peu puis réessaie.' });
+      }
       let user;
       if (action === 'register') {
         const salt = randomBytes(16).toString('hex');
         const hash = (await scrypt(password, salt, 64)).toString('hex');
         const id = randomBytes(16).toString('hex');
         try {
-          const rows = await sql`INSERT INTO revision_accounts (id, email, password_salt, password_hash) VALUES (${id}, ${email}, ${salt}, ${hash}) RETURNING id, email`;
+          const rows = await sql`INSERT INTO revision_accounts (id, email, display_name, password_salt, password_hash) VALUES (${id}, ${email}, ${name}, ${salt}, ${hash}) RETURNING id, email, display_name AS name`;
           user = rows[0];
           await sql`INSERT INTO revision_data (account_id, data) VALUES (${id}, '{}'::jsonb)`;
         } catch (error) {
@@ -91,24 +127,18 @@ module.exports = async function account(req, res) {
           throw error;
         }
       } else {
-        const rows = await sql`SELECT id, email, password_salt, password_hash FROM revision_accounts WHERE email = ${email} LIMIT 1`;
+        const rows = await sql`SELECT id, email, display_name, password_salt, password_hash FROM revision_accounts WHERE email = ${email} LIMIT 1`;
         const found = rows[0];
-        const supplied = found ? Buffer.from((await scrypt(password, found.password_salt, 64)).toString('hex'), 'hex') : Buffer.alloc(64);
+        const salt = found?.password_salt || 'mes-revisions-login-fallback-salt';
+        const supplied = Buffer.from((await scrypt(password, salt, 64)).toString('hex'), 'hex');
         const expected = found ? Buffer.from(found.password_hash, 'hex') : Buffer.alloc(64);
         if (!found || expected.length !== supplied.length || !timingSafeEqual(expected, supplied)) return response(res, 401, { error: 'E-mail ou mot de passe incorrect.' });
-        user = { id: found.id, email: found.email };
+        user = { id: found.id, email: found.email, name: found.display_name || found.email.split('@')[0] };
       }
       const token = randomBytes(32).toString('base64url');
       await sql`INSERT INTO revision_sessions (token_hash, account_id, expires_at) VALUES (${tokenHash(token)}, ${user.id}, ${new Date(Date.now() + SESSION_MS).toISOString()})`;
       setCookie(res, token, SESSION_MS / 1000);
       return response(res, action === 'register' ? 201 : 200, { user });
-    }
-
-    if (req.method === 'DELETE') {
-      const token = cookieToken(req);
-      if (token) await sql`DELETE FROM revision_sessions WHERE token_hash = ${tokenHash(token)}`;
-      setCookie(res, '', 0);
-      return response(res, 200, { ok: true });
     }
 
     const user = await accountFor(req, sql);
@@ -125,7 +155,12 @@ module.exports = async function account(req, res) {
     }
     return response(res, 400, { error: 'Action de compte inconnue.' });
   } catch (error) {
-    console.error('Account API error:', error?.message || 'unknown error');
-    return response(res, error.status || 500, { error: error.status ? error.message : 'Impossible de traiter la demande de compte.' });
+    console.error('Account API error:', error?.code || error?.status || 'unknown error');
+    const unavailable = databaseUnavailable(error);
+    return response(res, unavailable ? 503 : (error.status || 500), {
+      error: unavailable
+        ? 'Neon est temporairement indisponible. Les données déjà présentes sur cet appareil sont conservées; la synchronisation reprendra au retour du stockage.'
+        : (error.status ? error.message : 'Impossible de traiter la demande de compte.')
+    });
   }
 };

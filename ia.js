@@ -20,6 +20,7 @@ const ecrire = (k, v) => {
 const esc = t => String(t ?? '').replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
 const arr = x => Array.isArray(x) ? x : [];
 const chargements = new Map();
+let homeGreetingTimer;
 
 function chargerBibliotheque(url, nomGlobal) {
   if (globalThis[nomGlobal]) return Promise.resolve();
@@ -75,6 +76,9 @@ function recharger() {
 }
 
 async function groq(messages, json, attendre, purpose = 'tutor') {
+  if (window.account?.state?.offline) {
+    throw Error('Tu peux lire tes cours enregistrés hors ligne. La connexion à Neon est nécessaire pour vérifier ton compte et utiliser l’IA; les demandes reprendront quand le service sera disponible.');
+  }
   const personalKey = String(lire('cle', '')).trim();
   const usePersonalKey = Boolean(personalKey) && lire('cle_suspendue', false) !== true;
 
@@ -275,13 +279,32 @@ async function importer(fichiers, cible, dire) {
   return c.id;
 }
 
-const titre = t => `<button data-go="">← Accueil</button><h1>${t}</h1>`;
+const titre = t => `<h1>${t}</h1>`;
 const q = s => app.querySelector(s);
+const greetingForHour = hour => hour >= 5 && hour < 18 ? 'Bonjour' : 'Bonsoir';
+function watchGreeting(selector, name) {
+  clearInterval(homeGreetingTimer);
+  const update = () => {
+    const heading = q(selector);
+    if (!heading) { clearInterval(homeGreetingTimer); return; }
+    heading.textContent = `${greetingForHour(new Date().getHours())}, ${name}${selector === '#welcome-greeting' ? ' 👋' : ''}`;
+  };
+  homeGreetingTimer = setInterval(update, 60_000);
+}
 
 function maison() {
   const cats = [...new Set(COURS.map(c => c.categorie))].sort();
+  const user = window.account?.state?.user;
+  const name = String(user?.name || user?.email?.split('@')[0] || 'étudiant').trim();
+  const greeting = greetingForHour(new Date().getHours());
   app.innerHTML = `
-    <h1>TOUS MES COURS</h1>
+    <section class="welcome-banner">
+      <p class="welcome-eyebrow">TON ESPACE DE RÉVISION</p>
+      <h1 id="welcome-greeting">${greeting}, ${esc(name)} 👋</h1>
+      <p>Retrouve tes cours, ta progression et tes entraînements au même endroit.</p>
+      ${window.account?.state?.offline ? '<p class="offline-note" role="status">Hors ligne · tes cours enregistrés restent disponibles sur cet appareil. La synchronisation reprendra à la reconnexion.</p>' : ''}
+    </section>
+    <h2 class="home-section-title">Mes cours</h2>
     <div class="bar">
       <input id="rech" placeholder="RECHERCHER UN COURS..." aria-label="Rechercher">
       <select id="cat" aria-label="Matière">
@@ -291,6 +314,7 @@ function maison() {
     </div>
     <div id="liste"></div>
   `;
+  watchGreeting('#welcome-greeting', name);
 
   const voir = () => {
     const m = q('#rech').value.toLowerCase();
@@ -329,11 +353,14 @@ const VUES = {
     if (user) {
       app.innerHTML = titre('👤 Mon compte') + `
         <div class="q account-panel">
+        <p class="welcome-eyebrow">ESPACE PERSONNEL</p>
+        <h2 id="account-greeting">${greetingForHour(new Date().getHours())}, ${esc(user.name || user.email.split('@')[0])}</h2>
           <p class="account-email">${esc(user.email)}</p>
           <p id="account-status" aria-live="polite">${esc(window.account.state.status || 'Synchronisation activée pour tes cours et ta progression.')}</p>
           <button class="bad" id="account-logout">Se déconnecter</button>
         </div>
       `;
+      watchGreeting('#account-greeting', String(user.name || user.email.split('@')[0]));
       q('#account-logout').onclick = async event => {
         const button = event.currentTarget;
         button.disabled = true;
@@ -344,14 +371,20 @@ const VUES = {
       return;
     }
 
-    app.innerHTML = titre('👤 Compte étudiant') + `
-      <div class="q account-panel">
-        <p>Crée un compte ou connecte-toi pour retrouver tes cours importés et ta progression sur tes autres appareils.</p>
+    app.innerHTML = titre('Ton espace étudiant') + `
+      <section class="q account-panel account-welcome">
+        <p class="welcome-eyebrow">MES RÉVISIONS · TON ESPACE</p>
+        <h2>Tout ton travail, à toi.</h2>
+        <p>Crée ton compte pour garder tes cours et ta progression, puis les retrouver sur tes autres appareils.</p>
         <div class="account-switch">
           <button type="button" class="on" id="account-register-mode">Créer un compte</button>
           <button type="button" id="account-login-mode">Connexion</button>
         </div>
         <form id="account-form">
+          <div id="account-name-row">
+            <label for="account-name">Ton nom</label>
+            <input class="field" id="account-name" type="text" autocomplete="name" minlength="2" maxlength="40" required placeholder="Ex. Camille Martin">
+          </div>
           <label for="account-email">Adresse e-mail</label>
           <input class="field" id="account-email" type="email" autocomplete="email" required>
           <label for="account-password">Mot de passe (8 caractères minimum)</label>
@@ -362,8 +395,8 @@ const VUES = {
           </div>
           <button class="on primary" id="account-submit" type="submit">Créer mon compte</button>
         </form>
-        <p class="account-status" id="account-status" aria-live="polite">${esc(window.account.state.error ? `Comptes indisponibles : ${window.account.state.error}` : 'Tes données synchronisées sont protégées par ton mot de passe.')}</p>
-      </div>
+        <p class="account-status" id="account-status" aria-live="polite">${esc(window.account.state.error ? `Comptes indisponibles : ${window.account.state.error}` : 'Mot de passe : 8 caractères minimum. Tes cours restent lisibles hors ligne après une première connexion sur cet appareil.')}</p>
+      </section>
     `;
     let mode = 'register';
     const updateMode = next => {
@@ -373,6 +406,8 @@ const VUES = {
       q('#account-password').autocomplete = mode === 'login' ? 'current-password' : 'new-password';
       q('#account-confirm-row').hidden = mode === 'login';
       q('#account-password-confirm').required = mode === 'register';
+      q('#account-name-row').hidden = mode === 'login';
+      q('#account-name').required = mode === 'register';
       q('#account-submit').textContent = mode === 'login' ? 'Me connecter' : 'Créer mon compte';
     };
     q('#account-register-mode').onclick = () => updateMode('register');
@@ -387,8 +422,8 @@ const VUES = {
         if (mode === 'register' && q('#account-password').value !== q('#account-password-confirm').value) {
           throw Error('Les deux mots de passe ne correspondent pas.');
         }
-        await window.account.signIn(mode, q('#account-email').value, q('#account-password').value);
-        status.textContent = 'Compte prêt. Chargement de tes cours…';
+        await window.account.signIn(mode, q('#account-email').value, q('#account-password').value, q('#account-name').value);
+        status.textContent = 'Ton espace est prêt. Chargement de tes cours…';
         location.reload();
       } catch (error) {
         status.textContent = error.message;

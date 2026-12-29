@@ -40,7 +40,7 @@
       await window.account.ready;
       const accountButton = document.getElementById('account-button');
       document.body.classList.toggle('logged-out', !window.account.state.user);
-      accountButton.textContent = window.account.state.user ? 'MON COMPTE' : 'CONNEXION';
+      accountButton.textContent = window.account.state.user ? (window.account.state.offline ? 'HORS LIGNE' : 'MON COMPTE') : 'CONNEXION';
       if (!window.account.state.user) location.hash = 'compte';
       else if (location.hash === '#compte') location.hash = '';
       for (const source of ['cours.js', 'app.js', 'ia.js', 'pwa.js']) {

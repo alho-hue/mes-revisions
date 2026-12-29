@@ -209,6 +209,21 @@ button:disabled { opacity: .55; cursor: not-allowed; transform: none; }
 button.on, button.primary { background: var(--yellow); color: #171717; }
 button.primary { background: var(--cyan); }
 button.secondary { background: var(--pink); color: #171717; }
+.button-link {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  margin-top: 12px;
+  padding: 9px 14px;
+  border: 2px solid var(--line);
+  border-radius: var(--radius-small);
+  background: var(--cyan);
+  box-shadow: var(--shadow-small);
+  color: #171717;
+  font-weight: 800;
+  text-decoration: none;
+}
+.button-link:hover { transform: translate(-1px, -1px); box-shadow: 4px 4px 0 var(--line); }
 
 .nav-btn {
   flex: 1 1 20%;
@@ -563,6 +578,44 @@ progress::-moz-progress-bar { border-radius: 999px; background: var(--green); }
 .account-switch { display: flex; flex-wrap: wrap; gap: 8px; margin: 14px 0; }
 .account-switch button { flex: 1 1 150px; }
 .account-status { min-height: 1.5em; overflow-wrap: anywhere; }
+.welcome-banner {
+  margin: 5px 0 26px;
+  padding: clamp(20px, 5vw, 42px);
+  border: 3px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--yellow);
+  color: #171717;
+  box-shadow: 6px 6px 0 var(--line);
+}
+.welcome-eyebrow {
+  margin: 0 0 8px;
+  font: 700 .76rem/1.4 'JetBrains Mono', monospace;
+  letter-spacing: .08em;
+}
+.welcome-banner h1 { margin: 0 0 9px; font-size: clamp(1.75rem, 7vw, 3rem); }
+.welcome-banner h1::after { display: none; }
+.welcome-banner > p:last-child { max-width: 620px; margin-bottom: 0; font-weight: 600; }
+.offline-note { margin-top: 18px !important; padding: 10px 12px; border: 2px solid var(--line); background: var(--surface); }
+.home-section-title { margin: 0 0 14px; }
+.home-section-title::after { display: none; }
+.not-found { max-width: 680px; margin: 8vh auto 0; padding: clamp(23px, 6vw, 46px); }
+.not-found h1 { margin-top: 0; font-size: clamp(2rem, 8vw, 3.7rem); }
+.not-found h1::after { display: none; }
+.not-found > p:not(.welcome-eyebrow) { max-width: 48ch; color: var(--muted); }
+.account-welcome {
+  max-width: 680px;
+  padding: clamp(21px, 5vw, 38px);
+  background: var(--surface);
+  box-shadow: 7px 7px 0 var(--line);
+}
+.account-welcome h2 { margin: 0 0 9px; font-size: clamp(1.5rem, 6vw, 2.2rem); }
+.account-welcome > p:not(.welcome-eyebrow) { max-width: 52ch; color: var(--muted); }
+.account-welcome .welcome-eyebrow { display: inline-block; padding: 5px 8px; border: 2px solid var(--line); background: var(--cyan); }
+.account-welcome .account-switch { margin: 22px 0 17px; }
+.account-welcome .account-switch button { min-height: 46px; }
+.account-welcome #account-submit { width: 100%; min-height: 48px; margin-top: 18px; }
+.account-welcome [hidden] { display: none !important; }
+.account-welcome .account-status { margin: 14px 0 0; font-size: .92rem; }
 .empty-courses { margin-top: 18px; }
 .empty-courses h2 { margin: 0 0 8px; }
 .empty-courses p { margin: 0 0 14px; }

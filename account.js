@@ -1,12 +1,35 @@
 (() => {
   const KEYS = ['perso', 'vu', 'favoris', 'streak', 'modele', 'theme'];
-  const state = { user: null, error: '', status: '' };
+  const LAST_USER_KEY = 'account_last_user';
+  const LAST_NAME_KEY = 'account_last_name';
+  const SIGNED_OUT_KEY = 'account_signed_out';
+  const OUTBOX_DB = 'mes-revisions-sync';
+  const OUTBOX_STORE = 'snapshots';
+  const state = { user: null, error: '', status: '', offline: false };
   let quiet = false;
   let syncTimer;
+  let mutationVersion = 0;
+  let pendingWrite = Promise.resolve();
+  let dbPromise;
   const nativeSet = Storage.prototype.setItem;
   const nativeRemove = Storage.prototype.removeItem;
   const nativeClear = Storage.prototype.clear;
 
+  function updateHeader() {
+    const button = document.getElementById('account-button');
+    if (!button) return;
+    document.body.classList.toggle('logged-out', !state.user);
+    button.textContent = state.user ? (state.offline ? 'HORS LIGNE' : 'MON COMPTE') : 'CONNEXION';
+  }
+
+  function accountEmail(email) { return String(email || '').trim().toLowerCase(); }
+  function outboxKey(email) { return accountEmail(email); }
+  function baselineKey(email) { return `${accountEmail(email)}:baseline`; }
+  function lastUser() { return accountEmail(localStorage.getItem(LAST_USER_KEY)); }
+  function rememberUser(email, name) {
+    nativeSet.call(localStorage, LAST_USER_KEY, accountEmail(email));
+    if (name) nativeSet.call(localStorage, LAST_NAME_KEY, String(name).slice(0, 40));
+  }
   function readSnapshot() {
     const data = {};
     for (const key of KEYS) {
@@ -19,47 +42,195 @@
   }
 
   function hasUsefulData(data) {
-    return Boolean((data.perso || []).length || Object.keys(data.vu || {}).length || (data.favoris || []).length || data.streak?.lastDate);
+    return Boolean(data && (Object.keys(data).length || (data.perso || []).length || Object.keys(data.vu || {}).length));
+  }
+
+  function openOutbox() {
+    if (dbPromise) return dbPromise;
+    dbPromise = new Promise((resolve, reject) => {
+      const request = indexedDB.open(OUTBOX_DB, 1);
+      request.onupgradeneeded = () => {
+        if (!request.result.objectStoreNames.contains(OUTBOX_STORE)) request.result.createObjectStore(OUTBOX_STORE);
+      };
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error || Error('Stockage local indisponible.'));
+      request.onblocked = () => reject(Error('Ferme un autre onglet pour activer la sauvegarde locale.'));
+    }).catch(error => { dbPromise = null; throw error; });
+    return dbPromise;
+  }
+
+  async function outboxAction(mode, email, data, key = outboxKey(email)) {
+    const db = await openOutbox();
+    return new Promise((resolve, reject) => {
+      const transaction = db.transaction(OUTBOX_STORE, 'readwrite');
+      const store = transaction.objectStore(OUTBOX_STORE);
+      let request;
+      if (mode === 'get') request = store.get(key);
+      else if (mode === 'delete') request = store.delete(key);
+      else request = store.put(data, key);
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error || Error('Sauvegarde locale impossible.'));
+      transaction.onabort = () => reject(transaction.error || Error('Sauvegarde locale interrompue.'));
+    });
   }
 
   function applySnapshot(data) {
     quiet = true;
-    for (const key of KEYS) {
-      if (Object.hasOwn(data || {}, key)) nativeSet.call(localStorage, key, JSON.stringify(data[key]));
-      else nativeRemove.call(localStorage, key);
+    try {
+      for (const key of KEYS) {
+        if (Object.hasOwn(data || {}, key)) nativeSet.call(localStorage, key, JSON.stringify(data[key]));
+        else nativeRemove.call(localStorage, key);
+      }
+    } finally { quiet = false; }
+  }
+
+  function mergeSnapshots(remote, local) {
+    const result = { ...(remote || {}), ...(local || {}) };
+    const courses = new Map();
+    for (const item of [...(Array.isArray(remote?.perso) ? remote.perso : []), ...(Array.isArray(local?.perso) ? local.perso : [])]) {
+      if (item && typeof item === 'object' && item.id) courses.set(String(item.id), item);
     }
-    quiet = false;
+    result.perso = [...courses.values()];
+    result.vu = { ...(remote?.vu || {}), ...(local?.vu || {}) };
+    result.favoris = [...new Set([...(remote?.favoris || []), ...(local?.favoris || [])])];
+    if (remote?.streak && local?.streak) {
+      const newer = String(local.streak.lastDate || '') >= String(remote.streak.lastDate || '') ? local.streak : remote.streak;
+      result.streak = { ...newer, best: Math.max(Number(remote.streak.best) || 0, Number(local.streak.best) || 0) };
+    }
+    return result;
+  }
+
+  function mergePendingSnapshot(remote, local, baseline) {
+    if (!baseline) return { ...(remote || {}), ...(local || {}) };
+    const merged = mergeSnapshots(remote, local);
+    const currentCourseIds = new Set((Array.isArray(local.perso) ? local.perso : []).map(course => String(course?.id || '')).filter(Boolean));
+    const deletedCourseIds = new Set((Array.isArray(baseline.perso) ? baseline.perso : [])
+      .map(course => String(course?.id || '')).filter(id => id && !currentCourseIds.has(id)));
+    if (deletedCourseIds.size) merged.perso = merged.perso.filter(course => !deletedCourseIds.has(String(course?.id || '')));
+    const currentFavorites = new Set(Array.isArray(local.favoris) ? local.favoris.map(String) : []);
+    const deletedFavorites = new Set((Array.isArray(baseline.favoris) ? baseline.favoris : []).map(String).filter(id => !currentFavorites.has(id)));
+    if (deletedFavorites.size) merged.favoris = merged.favoris.filter(id => !deletedFavorites.has(String(id)));
+    const currentSeen = local.vu && typeof local.vu === 'object' ? local.vu : {};
+    const previousSeen = baseline.vu && typeof baseline.vu === 'object' ? baseline.vu : {};
+    for (const key of Object.keys(previousSeen)) if (!Object.hasOwn(currentSeen, key)) delete merged.vu[key];
+    for (const key of KEYS) if (Object.hasOwn(baseline, key) && !Object.hasOwn(local, key) && !['perso', 'favoris', 'vu'].includes(key)) delete merged[key];
+    return merged;
   }
 
   async function request(url, options) {
     const response = await fetch(url, { credentials: 'same-origin', cache: 'no-store', ...options });
     const body = await response.json().catch(() => ({}));
-    if (!response.ok) throw Error(body.error || `Erreur ${response.status}`);
+    if (!response.ok) {
+      const error = Error(body.error || `Erreur ${response.status}`);
+      error.status = response.status;
+      throw error;
+    }
     return body;
   }
 
-  async function loadAccountData() {
-    const remote = (await request('/api/account?action=sync')).data || {};
-    if (hasUsefulData(remote)) applySnapshot(remote);
-    else if (hasUsefulData(readSnapshot())) await request('/api/account', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'sync', data: readSnapshot() }) });
+  async function writeRemote(snapshot) {
+    await request('/api/account', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'sync', data: snapshot }) });
   }
 
-  async function syncNow() {
-    if (!state.user || quiet) return;
-    try {
-      await request('/api/account', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'sync', data: readSnapshot() }) });
-      state.status = 'Synchronisé';
-      window.dispatchEvent(new CustomEvent('account:sync'));
-    } catch (error) {
-      state.status = `Synchronisation en attente : ${error.message}`;
-      window.dispatchEvent(new CustomEvent('account:sync'));
+  async function loadAccountData(includeLocal = false) {
+    const local = readSnapshot();
+    let pending = null;
+    try { pending = await outboxAction('get', state.user.email); }
+    catch { state.status = 'La sauvegarde locale est indisponible; garde cet onglet ouvert pendant la reprise.'; }
+    const baseline = await outboxAction('get', state.user.email, undefined, baselineKey(state.user.email)).catch(() => null);
+    const remote = (await request('/api/account?action=sync')).data || {};
+    if (pending) {
+      const merged = mergePendingSnapshot(remote, pending, baseline);
+      applySnapshot(merged);
+      await outboxAction('put', state.user.email, merged).catch(() => {});
+      await writeRemote(merged);
+      await outboxAction('delete', state.user.email).catch(() => {});
+      await outboxAction('put', state.user.email, merged, baselineKey(state.user.email)).catch(() => {});
+    } else if (hasUsefulData(remote) && includeLocal && hasUsefulData(local)) {
+      const merged = mergeSnapshots(remote, local);
+      await writeRemote(merged);
+      applySnapshot(merged);
+      await outboxAction('put', state.user.email, merged, baselineKey(state.user.email)).catch(() => {});
+    } else if (hasUsefulData(remote)) {
+      applySnapshot(remote);
+      await outboxAction('put', state.user.email, remote, baselineKey(state.user.email)).catch(() => {});
+    } else if (hasUsefulData(local)) {
+      await writeRemote(local);
+      await outboxAction('put', state.user.email, local, baselineKey(state.user.email)).catch(() => {});
+    } else {
+      applySnapshot(remote);
+      await outboxAction('put', state.user.email, remote, baselineKey(state.user.email)).catch(() => {});
     }
   }
 
   function queueSync() {
     if (!state.user || quiet) return;
+    const email = state.user.email;
+    const snapshot = readSnapshot();
+    mutationVersion++;
+    pendingWrite = pendingWrite.catch(() => {}).then(() => outboxAction('put', email, snapshot));
     clearTimeout(syncTimer);
     syncTimer = setTimeout(syncNow, 500);
+  }
+
+  async function syncNow() {
+    if (!state.user || quiet) return;
+    if (state.offline) {
+      await recoverOnline();
+      return;
+    }
+    const email = state.user.email;
+    const version = mutationVersion;
+    const snapshot = readSnapshot();
+    try { await pendingWrite; }
+    catch {
+      state.status = 'Ne ferme pas cette page : la sauvegarde locale de secours n’a pas pu être créée.';
+      window.dispatchEvent(new CustomEvent('account:sync'));
+      return;
+    }
+    try {
+      await writeRemote(snapshot);
+      await outboxAction('put', email, snapshot, baselineKey(email)).catch(() => {});
+      if (version === mutationVersion) await outboxAction('delete', email).catch(() => {});
+      state.offline = false;
+      state.status = 'Synchronisé';
+    } catch (error) {
+      if (error.status === 401) {
+        state.user = null;
+        state.offline = false;
+        state.error = 'Ta session a expiré. Reconnecte-toi pour synchroniser tes changements.';
+        state.status = 'Session expirée; les changements locaux restent sauvegardés.';
+        updateHeader();
+        location.hash = 'compte';
+      } else {
+        state.offline = !error.status || error.status >= 500;
+        state.status = state.offline
+          ? `Neon indisponible : changements gardés sur cet appareil. ${error.message}`
+          : `Synchronisation impossible : ${error.message}`;
+      }
+    }
+    updateHeader();
+    window.dispatchEvent(new CustomEvent('account:sync'));
+  }
+
+  async function recoverOnline() {
+    if (!state.user) return false;
+    try {
+      const result = await request('/api/account?action=me');
+      const oldEmail = accountEmail(state.user.email);
+      const newEmail = accountEmail(result.user?.email);
+      if (!newEmail) return false;
+      if (oldEmail && oldEmail !== newEmail) applySnapshot({});
+      state.user = result.user;
+      rememberUser(newEmail, result.user.name);
+      await loadAccountData();
+      state.offline = false;
+      state.error = '';
+      state.status = 'Synchronisé';
+      updateHeader();
+      window.dispatchEvent(new CustomEvent('account:sync'));
+      return true;
+    } catch { return false; }
   }
 
   Storage.prototype.setItem = function(key, value) {
@@ -78,32 +249,104 @@
   const ready = (async () => {
     try {
       const result = await request('/api/account?action=me');
+      if (lastUser() && accountEmail(localStorage.getItem(SIGNED_OUT_KEY)) === accountEmail(result.user?.email)) {
+        try {
+          await request('/api/account', { method: 'DELETE' });
+          nativeRemove.call(localStorage, SIGNED_OUT_KEY);
+        } catch { /* keep the local sign-out marker until the server can clear the cookie */ }
+        state.user = null;
+        updateHeader();
+        return;
+      }
       state.user = result.user;
-      await loadAccountData();
-      state.status = 'Synchronisé';
+      state.offline = false;
+      rememberUser(result.user.email, result.user.name);
+      try {
+        await loadAccountData();
+        state.status = 'Synchronisé';
+      } catch (error) {
+        state.offline = !error.status || error.status >= 500;
+        state.status = state.offline
+          ? `Neon indisponible : données locales actives. ${error.message}`
+          : `Synchronisation impossible : ${error.message}`;
+      }
     } catch (error) {
-      if (!/Connecte-toi/.test(error.message)) state.error = error.message;
+      if (error.status === 401) {
+        nativeRemove.call(localStorage, LAST_USER_KEY);
+        return;
+      }
+      const cachedEmail = lastUser();
+      if (cachedEmail && accountEmail(localStorage.getItem(SIGNED_OUT_KEY)) === cachedEmail) {
+        state.user = null;
+        updateHeader();
+        return;
+      }
+      if (cachedEmail) {
+        state.user = { email: cachedEmail, name: localStorage.getItem(LAST_NAME_KEY) || cachedEmail.split('@')[0] };
+        state.offline = true;
+        state.status = 'Neon est indisponible. Les cours déjà présents restent accessibles sur cet appareil; les changements attendent le retour de la synchronisation.';
+      } else {
+        state.error = 'Le stockage distant est indisponible. Aucun cours local lié à un compte n’a été trouvé; réessaie quand Neon sera de nouveau accessible.';
+      }
     }
+    updateHeader();
   })();
+
+  window.addEventListener('online', () => { if (state.offline) recoverOnline(); });
+  window.addEventListener('focus', () => { if (state.offline) recoverOnline(); });
+  window.addEventListener('account:sync', updateHeader);
 
   window.account = {
     state,
     ready,
-    async signIn(action, email, password) {
-      const result = await request('/api/account', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action, email, password }) });
+    async signIn(action, email, password, name) {
+      const result = await request('/api/account', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action, email, password, name }) });
+      const nextEmail = accountEmail(result.user.email);
+      const previousEmail = lastUser();
+      if (previousEmail && previousEmail !== nextEmail) applySnapshot({});
+      const preserveLocal = !previousEmail;
+      nativeRemove.call(localStorage, SIGNED_OUT_KEY);
       state.user = result.user;
       state.error = '';
-      await loadAccountData();
-      state.status = 'Synchronisé';
+      state.offline = false;
+      rememberUser(nextEmail, result.user.name);
+      try {
+        await loadAccountData(preserveLocal);
+        state.status = 'Synchronisé';
+      } catch (error) {
+        state.offline = !error.status || error.status >= 500;
+        state.status = state.offline
+          ? `Compte reconnu; Neon est temporairement indisponible. Tes données locales sont gardées. ${error.message}`
+          : `Compte reconnu; synchronisation impossible : ${error.message}`;
+      }
+      updateHeader();
       return result.user;
     },
     async signOut() {
-      await request('/api/account', { method: 'DELETE' });
-      state.user = null;
+      const email = state.user?.email;
+      if (email) nativeSet.call(localStorage, SIGNED_OUT_KEY, accountEmail(email));
+      let serverCleared = false;
+      try {
+        await request('/api/account', { method: 'DELETE' });
+        nativeRemove.call(localStorage, SIGNED_OUT_KEY);
+        serverCleared = true;
+      } catch { /* local logout still works when the network or Neon is unavailable */ }
       quiet = true;
-      for (const key of KEYS) nativeRemove.call(localStorage, key);
-      quiet = false;
+      try {
+        for (const key of KEYS) nativeRemove.call(localStorage, key);
+        nativeRemove.call(localStorage, LAST_USER_KEY);
+        nativeRemove.call(localStorage, LAST_NAME_KEY);
+      } finally { quiet = false; }
+      if (email) {
+        await outboxAction('delete', email).catch(() => {});
+        await outboxAction('delete', email, undefined, baselineKey(email)).catch(() => {});
+      }
+      state.user = null;
+      state.offline = false;
       state.status = '';
+      state.error = '';
+      updateHeader();
+      return { serverCleared };
     },
     syncNow
   };

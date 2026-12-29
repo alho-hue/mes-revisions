@@ -171,7 +171,19 @@ const server = http.createServer(async (req, res) => {
   const filename = path.resolve(ROOT, `.${requested}`);
   if (!filename.startsWith(ROOT + path.sep)) return json(res, 403, { error: 'Accès refusé.' });
   fs.stat(filename, (statError, stat) => {
-    if (statError || !stat.isFile()) return json(res, 404, { error: 'Introuvable.' });
+    if (statError || !stat.isFile()) {
+      const notFoundPage = path.join(ROOT, '404.html');
+      return fs.readFile(notFoundPage, (readError, html) => {
+        if (readError) return json(res, 404, { error: 'Introuvable.' });
+        res.writeHead(404, {
+          'Content-Type': 'text/html; charset=utf-8',
+          'X-Content-Type-Options': 'nosniff',
+          'Cache-Control': 'no-cache'
+        });
+        if (req.method === 'HEAD') return res.end();
+        return res.end(html);
+      });
+    }
     res.writeHead(200, {
       'Content-Type': TYPES[path.extname(filename)] || 'application/octet-stream',
       'X-Content-Type-Options': 'nosniff',
