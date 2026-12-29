@@ -1,0 +1,31 @@
+{
+  "id": "/",
+  "name": "Mes révisions",
+  "short_name": "Révisions",
+  "description": "Cours, exercices, quiz et fiches de révision.",
+  "lang": "fr-FR",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#fff9e8",
+  "theme_color": "#ffe14b",
+  "icons": [
+    {
+      "src": "/icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    }
+  ],
+  "shortcuts": [
+    { "name": "Tous les cours", "url": "/" },
+    { "name": "Examen blanc", "url": "/#examen" }
+  ]
+}

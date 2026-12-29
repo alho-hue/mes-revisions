@@ -1,0 +1,12 @@
+# Secrets locaux
+.env
+.env.*
+!.env.example
+
+# Outils et sorties locales
+.vercel/
+node_modules/
+npm-debug.log*
+yarn-debug.log*
+pnpm-debug.log*
+*.log

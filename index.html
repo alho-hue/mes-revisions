@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="description" content="Application de révisions interactives avec quiz, simulateurs et IA pour apprendre efficacement.">
+  <meta name="theme-color" content="#ffe14b">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="apple-touch-icon" href="icons/icon-192.png">
+  <title>MES RÉVISIONS</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;700;900&family=JetBrains+Mono:wght@400;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="header">
+    <div class="header-content">
+      <div class="logo">
+        <span class="logo-icon">📚</span>
+        <span class="logo-text">MES RÉVISIONS</span>
+      </div>
+      <nav class="header-nav">
+        <button data-go="import" class="nav-btn">IMPORTER</button>
+        <button data-go="examen" class="nav-btn">EXAMEN</button>
+        <button data-go="reglages" class="nav-btn">RÉGLAGES</button>
+        <button id="install-app" class="nav-btn" hidden>INSTALLER</button>
+      </nav>
+    </div>
+  </header>
+  <main id="app" role="main" aria-label="Application de révisions"></main>
+  <script src="cours.js"></script>
+  <script src="app.js"></script>
+  <script src="ia.js"></script>
+  <script src="pwa.js"></script>
+</body>
+</html>
