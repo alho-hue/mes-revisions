@@ -392,7 +392,10 @@ function dessin(h) {
 function route() {
   clearInterval(timer);
   clearInterval(examenTimer);
+  const scrollBehavior = document.documentElement.style.scrollBehavior;
+  document.documentElement.style.scrollBehavior = 'auto';
   window.scrollTo(0, 0);
+  document.documentElement.style.scrollBehavior = scrollBehavior;
   if (!window.account?.state?.user && location.hash !== '#compte') {
     location.hash = 'compte';
     return;

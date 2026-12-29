@@ -1,4 +1,4 @@
-const CACHE_NAME = 'mes-revisions-v7';
+const CACHE_NAME = 'mes-revisions-v8';
 const APP_FILES = [
   '/',
   '/index.html',
