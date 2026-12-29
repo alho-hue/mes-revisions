@@ -555,6 +555,16 @@ progress::-moz-progress-bar { border-radius: 999px; background: var(--green); }
 .answer em { font-style: italic; }
 .answer pre { white-space: pre-wrap; overflow-wrap: anywhere; }
 
+.account-panel { max-width: 620px; margin-right: auto; margin-left: auto; }
+.account-panel label { display: block; margin-top: 12px; font-weight: 700; }
+.account-email { overflow-wrap: anywhere; font-size: 1.2rem; font-weight: 800; }
+.account-switch { display: flex; flex-wrap: wrap; gap: 8px; margin: 14px 0; }
+.account-switch button { flex: 1 1 150px; }
+.account-status { min-height: 1.5em; overflow-wrap: anywhere; }
+.empty-courses { margin-top: 18px; }
+.empty-courses h2 { margin: 0 0 8px; }
+.empty-courses p { margin: 0 0 14px; }
+
 section { animation: appear .18s ease-out; }
 @keyframes appear { from { opacity: .7; } to { opacity: 1; } }
 :focus-visible { outline: 3px solid var(--cyan); outline-offset: 2px; }

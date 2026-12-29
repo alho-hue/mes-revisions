@@ -117,10 +117,7 @@ function accueil() {
         </button>
       `;
     }).join('')}
-    <div class="course soon">
-      <b>➕ PROCHAIN COURS</b>
-      <span style="color:var(--gray-dark);font-weight:600">Importe un fichier via le bouton "IMPORTER" pour l'ajouter ici.</span>
-    </div>
+    ${COURS.length ? `<div class="course soon"><b>➕ PROCHAIN COURS</b><span style="color:var(--gray-dark);font-weight:600">Importe un fichier pour ajouter une fiche.</span></div>` : `<div class="q empty-courses"><h2>Ton espace est prêt</h2><p>Il n’y a pas encore de cours. Importe tes notes ou tes fichiers et l’IA créera tes fiches, exercices et quiz.</p><button class="on primary" data-go="import">Créer mon premier cours avec l’IA</button></div>`}
   `;
 }
 

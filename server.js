@@ -1,6 +1,7 @@
 const http = require('node:http');
 const fs = require('node:fs');
 const path = require('node:path');
+const accountApi = require('./api/account');
 
 const ROOT = __dirname;
 const KEY_FILE = path.join(ROOT, '.env');
@@ -112,8 +113,26 @@ async function groq(req, res) {
 loadEnv();
 const port = Number(process.env.PORT || 8000);
 const server = http.createServer(async (req, res) => {
-  const pathname = new URL(req.url, 'http://localhost').pathname;
+  const url = new URL(req.url, 'http://localhost');
+  const pathname = url.pathname;
   if (pathname === '/api/chat') return groq(req, res);
+  if (pathname === '/api/account') {
+    req.query = Object.fromEntries(url.searchParams.entries());
+    req.body = {};
+    if (req.method === 'POST') {
+      let raw = '';
+      for await (const chunk of req) {
+        raw += chunk;
+        if (raw.length > 2_000_000) return json(res, 413, { error: 'Données trop volumineuses.' });
+      }
+      try { req.body = raw ? JSON.parse(raw) : {}; }
+      catch { return json(res, 400, { error: 'Requête JSON invalide.' }); }
+    }
+    res.req = req;
+    res.status = status => { res.statusCode = status; return res; };
+    res.json = value => json(res, res.statusCode || 200, value);
+    return accountApi(req, res);
+  }
   if (req.method !== 'GET' && req.method !== 'HEAD') return json(res, 405, { error: 'Méthode non autorisée.' });
 
   let requested;

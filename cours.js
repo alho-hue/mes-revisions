@@ -1,5 +1,5 @@
 // Pour ajouter un cours : ajouter un objet dans ce tableau.
-const COURS=[{
+const COURS_REFERENCE_DATA=[{
 id:'c5',module:'Algorithmique avancée et complexité',titre:'Cours 5 : listes simplement chaînées',sim:true,
 lecons:[
 ['C’est quoi une liste chaînée ?','<p>Comme une chasse au trésor : chaque papier contient une information et dit où trouver le suivant. Chaque <b>cellule</b> contient une valeur <code>val</code> et l’adresse de la suivante <code>suiv</code>.</p><p>La liste est connue par l’adresse de sa première cellule : la <b>tête</b>. La dernière a <code>suiv = NULL</code>. Liste vide : <code>tete = NULL</code>.</p><pre>typedef struct Cellule {\n    int val;\n    struct Cellule *suiv;\n} Cellule;</pre>'],
@@ -22,7 +22,7 @@ td:[
 ['Copier une liste.','<pre>Cellule *copier(Cellule *tete) {\n    Cellule *r = NULL;\n    for (Cellule *p = tete; p; p = p->suiv)\n        r = ajouter_fin(r, p->val);\n    return r;\n}</pre>'],
 ['Construire une liste depuis un tableau avec ajouter_tete.','Parcourir le tableau de i = n-1 jusqu’à 0.']]
 }];
-const c5=COURS[0];
+const c5=COURS_REFERENCE_DATA[0];
 const D=(t,h)=>'<div class="chain"><b>tete</b><span class="arr">→</span>'+(t?t.split(',').map((v,i)=>`<span class="cell ${i===h?'hl':''}"><span>${v}</span><span>•</span></span><span class="arr">→</span>`).join(''):'')+'<b>NULL</b></div>';
 const tip=t=>`<p class="tip">${t}</p>`, mini=(q,r)=>`<details><summary>Vérifie : ${q}</summary><p>${r}</p></details>`;
 [D('5,3,7')+'<p>Ici la tête montre 5, 5 montre 3, 3 montre 7, et 7 ne montre rien. Les cellules peuvent être n’importe où en mémoire : seuls les pointeurs les relient.</p>'+tip('<code>p->val</code> veut dire « la case val de la cellule pointée par p ». C’est pareil que <code>(*p).val</code>.')+mini('que vaut tete->suiv->val ?','3 : on suit une flèche depuis la tête.'),
@@ -44,3 +44,6 @@ const PAS={
 'Insérer en fin':[['On veut ajouter 9. p part de la tête.',D('5,3,7',0)],['p->suiv n’est pas NULL : on avance.',D('5,3,7',1)],['p est sur la dernière cellule : p->suiv vaut NULL, on s’arrête.',D('5,3,7',2)],['p->suiv = c : 9 est accroché à la fin.',D('5,3,7,9',3)]],
 'Supprimer la tête':[['On veut supprimer 5.',D('5,3,7',0)],['suivante = tete->suiv : on note l’adresse de 3.',D('5,3,7',1)],['free(tete) puis on renvoie suivante.',D('3,7',0)]],
 'Libérer tout':[['Au départ, trois cellules.',D('5,3,7',0)],['5 est libérée, la tête passe à 3.',D('3,7',0)],['3 est libérée.',D('7',0)],['7 est libérée : tete = NULL. Trois malloc, trois free.',D('')]]};
+// Le cours sert de modèle de rédaction à l’IA, mais chaque compte démarre sans cours.
+const COURS_REFERENCE=COURS_REFERENCE_DATA[0];
+const COURS=[];

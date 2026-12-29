@@ -27,15 +27,32 @@
       <nav class="header-nav">
         <button data-go="import" class="nav-btn">IMPORTER</button>
         <button data-go="examen" class="nav-btn">EXAMEN</button>
+        <button data-go="compte" class="nav-btn" id="account-button">COMPTE</button>
         <button data-go="reglages" class="nav-btn">RÉGLAGES</button>
         <button id="install-app" class="nav-btn" hidden>INSTALLER</button>
       </nav>
     </div>
   </header>
   <main id="app" role="main" aria-label="Application de révisions"></main>
-  <script src="cours.js"></script>
-  <script src="app.js"></script>
-  <script src="ia.js"></script>
-  <script src="pwa.js"></script>
+  <script src="account.js"></script>
+  <script>
+    (async () => {
+      await window.account.ready;
+      const accountButton = document.getElementById('account-button');
+      if (window.account.state.user) accountButton.textContent = 'MON COMPTE';
+      else if (window.account.state.error) accountButton.title = 'Le stockage des comptes doit être configuré sur le serveur.';
+      for (const source of ['cours.js', 'app.js', 'ia.js', 'pwa.js']) {
+        await new Promise((resolve, reject) => {
+          const script = document.createElement('script');
+          script.src = source;
+          script.onload = resolve;
+          script.onerror = () => reject(Error(`Impossible de charger ${source}.`));
+          document.body.appendChild(script);
+        });
+      }
+    })().catch(error => {
+      document.getElementById('app').innerHTML = `<p class="q">${error.message}</p>`;
+    });
+  </script>
 </body>
 </html>

@@ -1,39 +1,33 @@
 # Mes révisions
 
-Mon site perso pour organiser mes cours et réviser : fiches, exercices, quiz, simulations et aide par IA. Le projet est pensé d’abord pour mon téléphone et peut aussi être installé comme une application web.
+Application mobile-first de révision pour les étudiants : cours personnels, leçons, exercices, quiz, examens blancs et aide par IA. Un compte permet de retrouver ses cours et sa progression sur plusieurs appareils.
 
-## Lancer le site sur mon ordinateur
+## Démarrage local
 
-1. Installer Node.js 18 ou une version plus récente.
-2. Copier `.env.example` vers `.env` et ajouter une clé Groq dans `GROQ_API_KEY` si je veux utiliser l’IA sans clé personnelle dans le site.
-3. Dans le dossier du projet, lancer :
+1. Installer Node.js 20 ou plus récent.
+2. Installer les dépendances avec `npm install`.
+3. Copier `.env.example` vers `.env` et renseigner `GROQ_API_KEY` et `DATABASE_URL`.
+4. Lancer `npm start`, puis ouvrir <http://127.0.0.1:8000>.
 
-   ```bash
-   node server.js
-   ```
+L’IA peut aussi utiliser la clé personnelle saisie dans **Réglages**. Celle-ci reste dans le stockage local de l’appareil et n’est pas synchronisée au compte.
 
-4. Ouvrir <http://127.0.0.1:8000>.
+## Comptes et synchronisation
 
-Le site doit être ouvert avec `node server.js` pour que les fonctions IA marchent. Un serveur statique comme `python -m http.server` ne fournit pas l’API `/api/chat`.
+Les comptes utilisent PostgreSQL via Neon et l’API serverless Vercel. Ajouter `DATABASE_URL` dans l’environnement **Production** de Vercel et dans `.env` pour le développement local. Les tables des comptes, sessions et données sont créées automatiquement au premier appel. Les mots de passe sont dérivés avec scrypt; les sessions sont stockées sous forme de condensat et transmises dans un cookie HTTP-only.
 
-## Clé IA
+Les cours importés par l’utilisateur, la progression, les favoris, la série de révision, le thème et le modèle IA choisi sont synchronisés. Les clés Groq personnelles restent uniquement sur leur appareil. Le cours de démonstration sert de référence interne à la génération IA, mais n’est pas affiché dans le compte étudiant : un nouvel espace est vide jusqu’à l’importation du premier document.
 
-Dans **Réglages**, je peux enregistrer ma clé Groq personnelle. Elle est conservée dans le stockage local de ce navigateur et reste prioritaire tant qu’elle est active. Je peux la suspendre ou la supprimer pour revenir à la clé du serveur. Elle n’est pas incluse dans les exports de cours ni dans le dépôt.
+## IA et clé Groq
 
-La clé serveur se configure uniquement dans `.env`. Ce fichier est ignoré par Git. Après toute modification de `.env`, je redémarre `node server.js`.
+`GROQ_API_KEY` est lue par le serveur et ne doit jamais être ajoutée au dépôt. `.env` est ignoré par Git. Depuis **Réglages**, une clé personnelle active remplace la clé serveur pour les demandes IA de cet appareil.
 
-## Installation sur téléphone
+## Installation PWA
 
-Depuis une adresse HTTPS, le navigateur compatible peut proposer l’installation du site. Les pages déjà chargées restent accessibles hors connexion; les demandes à l’IA nécessitent Internet.
+Le site peut être installé depuis un navigateur compatible sur une adresse HTTPS. Les ressources de l’application sont mises en cache pour l’ouverture hors ligne; les comptes, la synchronisation et l’IA nécessitent une connexion réseau.
 
-## Données
+## Fichiers principaux
 
-Les cours créés, la progression et les réglages sont enregistrés dans le navigateur. Je peux exporter mes cours depuis Réglages pour en garder une copie. Effacer les données du navigateur peut supprimer ces informations.
-
-## Structure
-
-- `index.html`, `style.css` : interface responsive au style néo-brutaliste.
-- `app.js`, `cours.js`, `ia.js` : navigation, contenu pédagogique et fonctions IA.
-- `server.js` : serveur local et relais Groq.
-- `api/chat.js` : endpoint IA pour l’hébergement Vercel.
-- `manifest.webmanifest`, `sw.js`, `pwa.js`, `icons/` : installation et cache hors ligne.
+- `app.js`, `cours.js`, `ia.js` : navigation, cours, exercices et fonctions IA.
+- `account.js`, `api/account.js` : session de compte et synchronisation PostgreSQL.
+- `api/chat.js`, `server.js` : API Groq et serveur local.
+- `index.html`, `style.css`, `manifest.webmanifest`, `sw.js`, `pwa.js`, `icons/` : interface responsive et PWA.
