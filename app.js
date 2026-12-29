@@ -392,6 +392,7 @@ function dessin(h) {
 function route() {
   clearInterval(timer);
   clearInterval(examenTimer);
+  window.scrollTo(0, 0);
   if (!window.account?.state?.user && location.hash !== '#compte') {
     location.hash = 'compte';
     return;
