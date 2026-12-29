@@ -280,6 +280,7 @@ async function importer(fichiers, cible, dire) {
 }
 
 const titre = t => `<h1>${t}</h1>`;
+const titreRetour = t => `<button class="back-button" type="button" data-go="">← Retour</button>${titre(t)}`;
 const q = s => app.querySelector(s);
 const greetingForHour = hour => hour >= 5 && hour < 18 ? 'Bonjour' : 'Bonsoir';
 function watchGreeting(selector, name) {
@@ -351,7 +352,7 @@ const VUES = {
   compte() {
     const user = window.account.state.user;
     if (user) {
-      app.innerHTML = titre('👤 Mon compte') + `
+      app.innerHTML = titreRetour('👤 Mon compte') + `
         <div class="q account-panel">
         <p class="welcome-eyebrow">ESPACE PERSONNEL</p>
         <h2 id="account-greeting">${greetingForHour(new Date().getHours())}, ${esc(user.name || user.email.split('@')[0])}</h2>
@@ -449,7 +450,7 @@ const VUES = {
   },
 
   import() {
-    app.innerHTML = titre('📥 Importer un cours') + `
+    app.innerHTML = titreRetour('📥 Importer un cours') + `
       <p style="font-size:1.1rem;color:var(--text-secondary)">Choisis un zip, des PDF ou des fichiers texte. Leur contenu est envoyé à Groq pour générer une fiche de révision.</p>
       <p class="tip">Avec la clé IA du site : jusqu’à 6 parties de cours et 15 questions au tuteur par jour et par compte. Un long document peut compter comme plusieurs parties. Ajoute ta clé Groq personnelle dans Réglages pour utiliser ton propre quota.</p>
       <div class="q">
@@ -495,7 +496,7 @@ const VUES = {
         ? 'Clé personnelle suspendue : les demandes passent par le serveur.'
         : 'Clé personnelle active : elle remplace la clé .env pour toutes les demandes.'
       : 'Aucune clé personnelle active : les demandes passent par le serveur.';
-    app.innerHTML = titre('⚙️ Réglages') + `
+    app.innerHTML = titreRetour('⚙️ Réglages') + `
       <div class="q key-settings">
         <h3>Clé API Groq personnelle</h3>
         <p>Une clé enregistrée ici devient prioritaire et reste active jusqu’à sa suspension ou sa suppression. Elle est enregistrée dans ce navigateur puis envoyée au serveur local; elle remplace la clé .env pour cette demande.</p>
@@ -635,11 +636,11 @@ const VUES = {
       if (i >= l.length || Date.now() > fin) {
         clearInterval(examenTimer);
         if (!l.length) {
-          app.innerHTML = titre('Examen blanc') + '<p class="tip">Aucune question de quiz n’est disponible pour le moment.</p>';
+          app.innerHTML = titreRetour('Examen blanc') + '<p class="tip">Aucune question de quiz n’est disponible pour le moment.</p>';
           return;
         }
         const note = Math.round(ok / l.length * 20 * 10) / 10;
-        app.innerHTML = titre('Résultat de l\'examen') + `
+        app.innerHTML = titreRetour('Résultat de l\'examen') + `
           <div class="stats-bar">
             <div class="stat-item">
               <span class="stat-value">${note}/20</span>
@@ -666,7 +667,7 @@ const VUES = {
 
       const secondesRestantes = Math.max(0, Math.ceil((fin - Date.now()) / 1000));
       const tempsRestant = `${Math.floor(secondesRestantes / 60)}:${String(secondesRestantes % 60).padStart(2, '0')}`;
-      app.innerHTML = titre('Examen blanc') + `
+      app.innerHTML = titreRetour('Examen blanc') + `
         <div class="q">
           <p><strong>Question ${i + 1} sur ${l.length}</strong> • Temps restant : <span id="exam-time">${tempsRestant}</span></p>
           <b>${l[i][0]}</b>

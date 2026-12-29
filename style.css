@@ -236,6 +236,7 @@ button.secondary { background: var(--pink); color: #171717; }
   box-shadow: 2px 2px 0 var(--line);
   font-size: .7rem;
 }
+.back-button { width: auto; min-width: 120px; }
 
 .nav-btn:hover { background: var(--yellow); }
 .header-nav .nav-btn { flex: 1 1 20%; }
@@ -669,6 +670,11 @@ section { animation: appear .18s ease-out; }
   .pas-controls button, .carte-controls button { width: auto; }
   .key-actions { display: flex; flex-wrap: wrap; }
   .key-actions button { width: auto; }
+}
+
+@media (max-width: 680px) {
+  .header-nav .nav-btn { flex: 1 1 calc(33.333% - 5px); }
+  .back-button { width: 100%; }
 }
 
 @media (min-width: 1024px) {
