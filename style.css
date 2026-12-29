@@ -51,7 +51,7 @@
 html {
   min-width: 320px;
   scroll-behavior: smooth;
-  scroll-padding-top: 84px;
+  scroll-padding-top: calc(84px + env(safe-area-inset-top, 0px));
 }
 
 body {
@@ -64,13 +64,14 @@ body {
   color: var(--ink);
   font: 16px/1.55 'Space Grotesk', 'Segoe UI', Arial, sans-serif;
   -webkit-font-smoothing: antialiased;
-  overflow-x: hidden;
+  overflow-x: clip;
 }
 
 .header {
   position: sticky;
   top: 0;
   z-index: 20;
+  padding-top: env(safe-area-inset-top, 0px);
   border-bottom: 3px solid var(--line);
   background: var(--surface);
   box-shadow: 0 3px 0 rgb(23 23 23 / 10%);
@@ -132,7 +133,7 @@ body {
 main {
   width: min(100%, var(--content-width));
   margin: 0 auto;
-  padding: 22px 12px 48px;
+  padding: 22px 12px calc(48px + env(safe-area-inset-bottom, 0px));
 }
 
 h1, h2, h3 {

@@ -1,4 +1,4 @@
-const CACHE_NAME = 'mes-revisions-v1';
+const CACHE_NAME = 'mes-revisions-v2';
 const APP_FILES = [
   '/',
   '/index.html',
@@ -8,6 +8,7 @@ const APP_FILES = [
   '/ia.js',
   '/pwa.js',
   '/manifest.webmanifest',
+  '/icons/apple-touch-icon.png',
   '/icons/icon-192.png',
   '/icons/icon-512.png'
 ];
