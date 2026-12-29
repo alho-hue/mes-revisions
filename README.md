@@ -1,6 +1,6 @@
 # Mes révisions
 
-Application mobile-first de révision pour les étudiants : cours personnels, leçons, exercices, quiz, examens blancs et aide par IA. Un compte permet de retrouver ses cours et sa progression sur plusieurs appareils.
+Application mobile-first de révision pour les étudiants : la création de compte ou la connexion est nécessaire avant d’accéder aux cours, exercices, quiz et outils IA. Un compte permet de retrouver ses données sur plusieurs appareils.
 
 ## Démarrage local
 
@@ -13,9 +13,13 @@ L’IA peut aussi utiliser la clé personnelle saisie dans **Réglages**. Celle-
 
 ## Comptes et synchronisation
 
-Les comptes utilisent PostgreSQL via Neon et l’API serverless Vercel. Ajouter `DATABASE_URL` dans l’environnement **Production** de Vercel et dans `.env` pour le développement local. Les tables des comptes, sessions et données sont créées automatiquement au premier appel. Les mots de passe sont dérivés avec scrypt; les sessions sont stockées sous forme de condensat et transmises dans un cookie HTTP-only.
+Les comptes utilisent PostgreSQL via Neon et l’API serverless Vercel. Ajouter `DATABASE_URL` dans l’environnement **Production** de Vercel et dans `.env` pour le développement local. Les tables des comptes, sessions, données et quotas sont créées automatiquement au premier appel. Le mot de passe demande au moins 8 caractères et doit être confirmé à la création. Les mots de passe sont dérivés avec scrypt; les sessions sont stockées sous forme de condensat et transmises dans un cookie HTTP-only.
 
 Les cours importés par l’utilisateur, la progression, les favoris, la série de révision, le thème et le modèle IA choisi sont synchronisés. Les clés Groq personnelles restent uniquement sur leur appareil. Le cours de démonstration sert de référence interne à la génération IA, mais n’est pas affiché dans le compte étudiant : un nouvel espace est vide jusqu’à l’importation du premier document.
+
+## Quotas IA
+
+Pour préserver la clé Groq du site, la clé serveur est limitée à 6 parties de génération de cours et 15 demandes au tuteur par compte et par jour, ainsi qu’à un budget quotidien global partagé. Une importation de document volumineux peut consommer plusieurs parties. Une clé Groq personnelle configurée dans **Réglages** contourne le quota de l’application; les limites de Groq continuent de s’appliquer à cette clé.
 
 ## IA et clé Groq
 

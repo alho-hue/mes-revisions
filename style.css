@@ -130,6 +130,8 @@ body {
   box-shadow: none;
 }
 
+.logged-out .header-nav .nav-btn:not(#account-button) { display: none; }
+
 main {
   width: min(100%, var(--content-width));
   margin: 0 auto;

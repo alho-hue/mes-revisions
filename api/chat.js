@@ -1,3 +1,5 @@
+const { consumeAiQuota, authenticatedAccountId, MAX_COMPLETION_TOKENS } = require('../lib/ai-quota');
+
 module.exports = async function chat(req, res) {
   res.setHeader('Cache-Control', 'no-store');
   res.setHeader('X-Content-Type-Options', 'nosniff');
@@ -27,6 +29,12 @@ module.exports = async function chat(req, res) {
   if (!Array.isArray(body.messages) || body.messages.length === 0 || body.messages.length > 30) {
     return res.status(400).json({ error: 'Messages manquants ou invalides.' });
   }
+  try {
+    if (!await authenticatedAccountId(req)) return res.status(401).json({ error: 'Connecte-toi pour utiliser l’IA.' });
+  } catch (error) {
+    console.error('AI account check error:', error?.message || 'unknown error');
+    return res.status(503).json({ error: 'La vérification du compte est temporairement indisponible.' });
+  }
   if (body.apiKey !== undefined && (typeof body.apiKey !== 'string' || body.apiKey.length > 512)) {
     return res.status(400).json({ error: 'Clé API personnelle invalide.' });
   }
@@ -42,6 +50,28 @@ module.exports = async function chat(req, res) {
   );
   if (messages.length !== body.messages.length) {
     return res.status(400).json({ error: 'Format des messages invalide.' });
+  }
+  const inputCharacters = messages.reduce((total, message) => total + message.content.length, 0);
+  if (inputCharacters > 50_000) return res.status(413).json({ error: 'Cette demande est trop longue. Réduis le document ou importe-le en plusieurs fois.' });
+
+  let quota;
+  if (!personalKey) {
+    try {
+      quota = await consumeAiQuota(req, body.json === true ? 'course' : 'tutor', inputCharacters);
+    } catch (error) {
+      console.error('AI quota error:', error?.message || 'unknown error');
+      return res.status(503).json({ error: 'Le quota IA est temporairement indisponible. Réessaie plus tard ou utilise ta clé Groq personnelle.' });
+    }
+    if (!quota.ok) {
+      const error = quota.code === 'APP_DAILY_LIMIT'
+        ? (quota.purpose === 'course'
+          ? `Limite quotidienne atteinte : ${quota.limit} parties de cours avec la clé du site. Ajoute ta clé Groq personnelle dans Réglages ou réessaie demain.`
+          : `Limite quotidienne atteinte : ${quota.limit} demandes au tuteur avec la clé du site. Ajoute ta clé Groq personnelle dans Réglages ou réessaie demain.`)
+        : 'Le quota quotidien partagé de la clé IA du site est atteint. Ajoute ta propre clé Groq dans Réglages ou réessaie demain.';
+      return res.status(429).json({ error, code: quota.code, limit: quota.limit, remaining: 0, purpose: quota.purpose });
+    }
+    res.setHeader('X-AI-Quota-Limit', String(quota.limit));
+    res.setHeader('X-AI-Quota-Remaining', String(quota.remaining));
   }
 
   const model = typeof body.model === 'string' && /^[\w./-]{1,100}$/.test(body.model)
@@ -60,7 +90,7 @@ module.exports = async function chat(req, res) {
         model,
         messages,
         temperature: 0.3,
-        max_completion_tokens: 4500,
+        max_completion_tokens: MAX_COMPLETION_TOKENS,
         ...(body.json === true ? { response_format: { type: 'json_object' } } : {})
       })
     });

@@ -76,7 +76,7 @@ module.exports = async function account(req, res) {
       const email = String(body.email || '').trim().toLowerCase();
       const password = String(body.password || '');
       if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 254) return response(res, 400, { error: 'Adresse e-mail invalide.' });
-      if (password.length < 10 || password.length > 128) return response(res, 400, { error: 'Le mot de passe doit contenir entre 10 et 128 caractères.' });
+      if (password.length < 8 || password.length > 128) return response(res, 400, { error: 'Le mot de passe doit contenir entre 8 et 128 caractères.' });
       let user;
       if (action === 'register') {
         const salt = randomBytes(16).toString('hex');

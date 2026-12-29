@@ -39,8 +39,10 @@
     (async () => {
       await window.account.ready;
       const accountButton = document.getElementById('account-button');
-      if (window.account.state.user) accountButton.textContent = 'MON COMPTE';
-      else if (window.account.state.error) accountButton.title = 'Le stockage des comptes doit être configuré sur le serveur.';
+      document.body.classList.toggle('logged-out', !window.account.state.user);
+      accountButton.textContent = window.account.state.user ? 'MON COMPTE' : 'CONNEXION';
+      if (!window.account.state.user) location.hash = 'compte';
+      else if (location.hash === '#compte') location.hash = '';
       for (const source of ['cours.js', 'app.js', 'ia.js', 'pwa.js']) {
         await new Promise((resolve, reject) => {
           const script = document.createElement('script');

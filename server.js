@@ -2,6 +2,7 @@ const http = require('node:http');
 const fs = require('node:fs');
 const path = require('node:path');
 const accountApi = require('./api/account');
+const { consumeAiQuota, authenticatedAccountId, MAX_COMPLETION_TOKENS } = require('./lib/ai-quota');
 
 const ROOT = __dirname;
 const KEY_FILE = path.join(ROOT, '.env');
@@ -62,6 +63,12 @@ async function groq(req, res) {
   if (!Array.isArray(body.messages) || body.messages.length === 0 || body.messages.length > 30) {
     return json(res, 400, { error: 'Messages manquants ou invalides.' });
   }
+  try {
+    if (!await authenticatedAccountId(req)) return json(res, 401, { error: 'Connecte-toi pour utiliser l’IA.' });
+  } catch (error) {
+    console.error('AI account check error:', error?.message || 'unknown error');
+    return json(res, 503, { error: 'La vérification du compte est temporairement indisponible.' });
+  }
   if (body.apiKey !== undefined && (typeof body.apiKey !== 'string' || body.apiKey.length > 512)) {
     return json(res, 400, { error: 'Clé API personnelle invalide.' });
   }
@@ -72,6 +79,26 @@ async function groq(req, res) {
   }
   const messages = body.messages.filter(m => m && ['system', 'user', 'assistant'].includes(m.role) && typeof m.content === 'string');
   if (messages.length !== body.messages.length) return json(res, 400, { error: 'Format des messages invalide.' });
+  const inputCharacters = messages.reduce((total, message) => total + message.content.length, 0);
+  if (inputCharacters > 50_000) return json(res, 413, { error: 'Cette demande est trop longue. Réduis le document ou importe-le en plusieurs fois.' });
+  if (!personalKey) {
+    let quota;
+    try { quota = await consumeAiQuota(req, body.json === true ? 'course' : 'tutor', inputCharacters); }
+    catch (error) {
+      console.error('AI quota error:', error?.message || 'unknown error');
+      return json(res, 503, { error: 'Le quota IA est temporairement indisponible. Réessaie plus tard ou utilise ta clé Groq personnelle.' });
+    }
+    if (!quota.ok) {
+      const message = quota.code === 'APP_DAILY_LIMIT'
+        ? (quota.purpose === 'course'
+          ? `Limite quotidienne atteinte : ${quota.limit} parties de cours avec la clé du site. Ajoute ta clé Groq personnelle dans Réglages ou réessaie demain.`
+          : `Limite quotidienne atteinte : ${quota.limit} demandes au tuteur avec la clé du site. Ajoute ta clé Groq personnelle dans Réglages ou réessaie demain.`)
+        : 'Le quota quotidien partagé de la clé IA du site est atteint. Ajoute ta propre clé Groq dans Réglages ou réessaie demain.';
+      return json(res, 429, { error: message, code: quota.code, limit: quota.limit, remaining: 0, purpose: quota.purpose });
+    }
+    res.setHeader('X-AI-Quota-Limit', String(quota.limit));
+    res.setHeader('X-AI-Quota-Remaining', String(quota.remaining));
+  }
 
   const model = typeof body.model === 'string' && /^[\w./-]{1,100}$/.test(body.model)
     ? body.model
@@ -89,7 +116,7 @@ async function groq(req, res) {
         model,
         messages,
         temperature: 0.3,
-        max_completion_tokens: 4500,
+        max_completion_tokens: MAX_COMPLETION_TOKENS,
         ...(body.json === true ? { response_format: { type: 'json_object' } } : {})
       })
     });

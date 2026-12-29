@@ -74,7 +74,7 @@ function recharger() {
   COURS.splice(0, COURS.length, ...perso.map(construire));
 }
 
-async function groq(messages, json, attendre) {
+async function groq(messages, json, attendre, purpose = 'tutor') {
   const personalKey = String(lire('cle', '')).trim();
   const usePersonalKey = Boolean(personalKey) && lire('cle_suspendue', false) !== true;
 
@@ -87,6 +87,7 @@ async function groq(messages, json, attendre) {
         body: JSON.stringify({
           messages,
           json,
+          purpose,
           model: lire('modele', 'openai/gpt-oss-120b'),
           ...(usePersonalKey ? { apiKey: personalKey } : {})
         })
@@ -98,12 +99,13 @@ async function groq(messages, json, attendre) {
       throw Error('Le serveur lancé ne gère pas /api/chat. Arrête le serveur Python et lance node server.js.');
     }
     const data = await r.json().catch(() => ({}));
+    if (r.status === 429 && String(data.code || '').startsWith('APP_')) throw Error(data.error || 'Quota IA du site atteint.');
     if (r.status === 429 && essai < 2) {
       const secondes = Math.min(120, Math.max(1, Number(data.retryAfter) || 60));
       attendre?.(`${usePersonalKey ? 'Limite de la clé personnelle' : 'Limite du serveur'} atteinte. Nouvelle tentative dans ${secondes} s…`);
       await new Promise(resolve => setTimeout(resolve, secondes * 1000));
       if (usePersonalKey && (lire('cle_suspendue', false) === true || String(lire('cle', '')).trim() !== personalKey)) {
-        return groq(messages, json, attendre);
+        return groq(messages, json, attendre, purpose);
       }
       continue;
     }
@@ -242,7 +244,8 @@ async function importer(fichiers, cible, dire) {
     const r = JSON.parse(await groq(
       [{ role: 'system', content: consigne() }, { role: 'user', content: parts[i] }],
       true,
-      t => dire(t)
+      t => dire(t),
+      'course'
     ));
 
     const previous = c ? {
@@ -351,8 +354,12 @@ const VUES = {
         <form id="account-form">
           <label for="account-email">Adresse e-mail</label>
           <input class="field" id="account-email" type="email" autocomplete="email" required>
-          <label for="account-password">Mot de passe (10 caractères minimum)</label>
-          <input class="field" id="account-password" type="password" autocomplete="new-password" minlength="10" maxlength="128" required>
+          <label for="account-password">Mot de passe (8 caractères minimum)</label>
+          <input class="field" id="account-password" type="password" autocomplete="new-password" minlength="8" maxlength="128" required>
+          <div id="account-confirm-row">
+            <label for="account-password-confirm">Confirme ton mot de passe</label>
+            <input class="field" id="account-password-confirm" type="password" autocomplete="new-password" minlength="8" maxlength="128" required>
+          </div>
           <button class="on primary" id="account-submit" type="submit">Créer mon compte</button>
         </form>
         <p class="account-status" id="account-status" aria-live="polite">${esc(window.account.state.error ? `Comptes indisponibles : ${window.account.state.error}` : 'Tes données synchronisées sont protégées par ton mot de passe.')}</p>
@@ -364,6 +371,8 @@ const VUES = {
       q('#account-register-mode').classList.toggle('on', mode === 'register');
       q('#account-login-mode').classList.toggle('on', mode === 'login');
       q('#account-password').autocomplete = mode === 'login' ? 'current-password' : 'new-password';
+      q('#account-confirm-row').hidden = mode === 'login';
+      q('#account-password-confirm').required = mode === 'register';
       q('#account-submit').textContent = mode === 'login' ? 'Me connecter' : 'Créer mon compte';
     };
     q('#account-register-mode').onclick = () => updateMode('register');
@@ -375,6 +384,9 @@ const VUES = {
       button.disabled = true;
       status.textContent = 'Connexion au compte…';
       try {
+        if (mode === 'register' && q('#account-password').value !== q('#account-password-confirm').value) {
+          throw Error('Les deux mots de passe ne correspondent pas.');
+        }
         await window.account.signIn(mode, q('#account-email').value, q('#account-password').value);
         status.textContent = 'Compte prêt. Chargement de tes cours…';
         location.reload();
@@ -388,6 +400,7 @@ const VUES = {
   import() {
     app.innerHTML = titre('📥 Importer un cours') + `
       <p style="font-size:1.1rem;color:var(--text-secondary)">Choisis un zip, des PDF ou des fichiers texte. Leur contenu est envoyé à Groq pour générer une fiche de révision.</p>
+      <p class="tip">Avec la clé IA du site : jusqu’à 6 parties de cours et 15 questions au tuteur par jour et par compte. Un long document peut compter comme plusieurs parties. Ajoute ta clé Groq personnelle dans Réglages pour utiliser ton propre quota.</p>
       <div class="q">
         <label style="font-weight:600;display:block;margin-bottom:8px">Fichiers à importer</label>
         <input type="file" class="field" id="f" multiple accept=".zip,.pdf,.txt,.md,.c,.h,.py,.java,.js">

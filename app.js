@@ -392,6 +392,10 @@ function dessin(h) {
 function route() {
   clearInterval(timer);
   clearInterval(examenTimer);
+  if (!window.account?.state?.user && location.hash !== '#compte') {
+    location.hash = 'compte';
+    return;
+  }
   const [id, tab] = location.hash.slice(1).split('-');
   const c = COURS.find(x => x.id == id);
   c ? page(c, tab || 'lecons') : accueil();
@@ -400,6 +404,10 @@ function route() {
 document.addEventListener('click', e => {
   const g = e.target.closest('[data-go]');
   if (g) {
+    if (!window.account?.state?.user && g.dataset.go !== 'compte') {
+      location.hash = 'compte';
+      return;
+    }
     location.hash = g.dataset.go;
     return;
   }
