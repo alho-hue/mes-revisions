@@ -49,13 +49,13 @@
 *, *::before, *::after { box-sizing: border-box; }
 
 html {
-  min-width: 320px;
+  min-width: 0;
   scroll-behavior: smooth;
   scroll-padding-top: calc(84px + env(safe-area-inset-top, 0px));
 }
 
 body {
-  min-width: 320px;
+  min-width: 0;
   min-height: 100vh;
   margin: 0;
   background-color: var(--page);
@@ -614,6 +614,21 @@ progress::-moz-progress-bar { border-radius: 999px; background: var(--green); }
 .account-welcome .account-switch { margin: 22px 0 17px; }
 .account-welcome .account-switch button { min-height: 46px; }
 .account-welcome #account-submit { width: 100%; min-height: 48px; margin-top: 18px; }
+.password-field { position: relative; width: 100%; margin: 9px 0 13px; }
+.password-field .field { margin: 0; padding-right: 94px; }
+.password-toggle {
+  position: absolute;
+  top: 5px;
+  right: 6px;
+  width: auto !important;
+  min-height: 30px;
+  margin: 0;
+  padding: 4px 8px;
+  border-width: 1px;
+  border-radius: 4px;
+  box-shadow: 1px 1px 0 var(--line);
+  font-size: .76rem;
+}
 .account-welcome [hidden] { display: none !important; }
 .account-welcome .account-status { margin: 14px 0 0; font-size: .92rem; }
 .empty-courses { margin-top: 18px; }

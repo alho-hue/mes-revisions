@@ -388,10 +388,16 @@ const VUES = {
           <label for="account-email">Adresse e-mail</label>
           <input class="field" id="account-email" type="email" autocomplete="email" required>
           <label for="account-password">Mot de passe (8 caractères minimum)</label>
-          <input class="field" id="account-password" type="password" autocomplete="new-password" minlength="8" maxlength="128" required>
+          <div class="password-field">
+            <input class="field" id="account-password" type="password" autocomplete="new-password" minlength="8" maxlength="128" required>
+            <button class="password-toggle" type="button" data-password-toggle="account-password" aria-controls="account-password" aria-label="Afficher le mot de passe" aria-pressed="false">Afficher</button>
+          </div>
           <div id="account-confirm-row">
             <label for="account-password-confirm">Confirme ton mot de passe</label>
-            <input class="field" id="account-password-confirm" type="password" autocomplete="new-password" minlength="8" maxlength="128" required>
+            <div class="password-field">
+              <input class="field" id="account-password-confirm" type="password" autocomplete="new-password" minlength="8" maxlength="128" required>
+              <button class="password-toggle" type="button" data-password-toggle="account-password-confirm" aria-controls="account-password-confirm" aria-label="Afficher la confirmation du mot de passe" aria-pressed="false">Afficher</button>
+            </div>
           </div>
           <button class="on primary" id="account-submit" type="submit">Créer mon compte</button>
         </form>
@@ -412,6 +418,16 @@ const VUES = {
     };
     q('#account-register-mode').onclick = () => updateMode('register');
     q('#account-login-mode').onclick = () => updateMode('login');
+    app.querySelectorAll('[data-password-toggle]').forEach(toggle => {
+      const input = q(`#${toggle.dataset.passwordToggle}`);
+      toggle.onclick = () => {
+        const visible = input.type === 'password';
+        input.type = visible ? 'text' : 'password';
+        toggle.textContent = visible ? 'Masquer' : 'Afficher';
+        toggle.setAttribute('aria-label', `${visible ? 'Masquer' : 'Afficher'} ${input.id === 'account-password-confirm' ? 'la confirmation du mot de passe' : 'le mot de passe'}`);
+        toggle.setAttribute('aria-pressed', String(visible));
+      };
+    });
     q('#account-form').onsubmit = async event => {
       event.preventDefault();
       const button = q('#account-submit');
