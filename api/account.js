@@ -12,16 +12,26 @@ function database() {
   return neon(process.env.DATABASE_URL);
 }
 
+async function createSchema(sql) {
+  await sql`CREATE TABLE IF NOT EXISTS revision_accounts (id TEXT PRIMARY KEY, email TEXT NOT NULL UNIQUE, display_name TEXT NOT NULL DEFAULT '', password_salt TEXT NOT NULL, password_hash TEXT NOT NULL, created_at TIMESTAMPTZ NOT NULL DEFAULT NOW())`;
+  await sql`ALTER TABLE revision_accounts ADD COLUMN IF NOT EXISTS display_name TEXT NOT NULL DEFAULT ''`;
+  await sql`CREATE TABLE IF NOT EXISTS revision_sessions (token_hash TEXT PRIMARY KEY, account_id TEXT NOT NULL REFERENCES revision_accounts(id) ON DELETE CASCADE, expires_at TIMESTAMPTZ NOT NULL)`;
+  await sql`CREATE TABLE IF NOT EXISTS revision_data (account_id TEXT PRIMARY KEY REFERENCES revision_accounts(id) ON DELETE CASCADE, data JSONB NOT NULL DEFAULT '{}'::jsonb, updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW())`;
+  await sql`CREATE TABLE IF NOT EXISTS revision_auth_limits (subject_hash TEXT PRIMARY KEY, window_started_at TIMESTAMPTZ NOT NULL, attempts INTEGER NOT NULL)`;
+  await sql`CREATE TABLE IF NOT EXISTS revision_course_shares (code TEXT PRIMARY KEY, owner_id TEXT NOT NULL REFERENCES revision_accounts(id) ON DELETE CASCADE, source_course_id TEXT, course JSONB NOT NULL, member_ids TEXT[] NOT NULL DEFAULT '{}', created_at TIMESTAMPTZ NOT NULL DEFAULT NOW())`;
+  await sql`ALTER TABLE revision_course_shares ADD COLUMN IF NOT EXISTS source_course_id TEXT`;
+  await sql`ALTER TABLE revision_course_shares ADD COLUMN IF NOT EXISTS challenges JSONB NOT NULL DEFAULT '{}'::jsonb`;
+}
+
 async function schema(sql) {
   if (!schemaReady) schemaReady = (async () => {
-    await sql`CREATE TABLE IF NOT EXISTS revision_accounts (id TEXT PRIMARY KEY, email TEXT NOT NULL UNIQUE, display_name TEXT NOT NULL DEFAULT '', password_salt TEXT NOT NULL, password_hash TEXT NOT NULL, created_at TIMESTAMPTZ NOT NULL DEFAULT NOW())`;
-    await sql`ALTER TABLE revision_accounts ADD COLUMN IF NOT EXISTS display_name TEXT NOT NULL DEFAULT ''`;
-    await sql`CREATE TABLE IF NOT EXISTS revision_sessions (token_hash TEXT PRIMARY KEY, account_id TEXT NOT NULL REFERENCES revision_accounts(id) ON DELETE CASCADE, expires_at TIMESTAMPTZ NOT NULL)`;
-    await sql`CREATE TABLE IF NOT EXISTS revision_data (account_id TEXT PRIMARY KEY REFERENCES revision_accounts(id) ON DELETE CASCADE, data JSONB NOT NULL DEFAULT '{}'::jsonb, updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW())`;
-    await sql`CREATE TABLE IF NOT EXISTS revision_auth_limits (subject_hash TEXT PRIMARY KEY, window_started_at TIMESTAMPTZ NOT NULL, attempts INTEGER NOT NULL)`;
-    await sql`CREATE TABLE IF NOT EXISTS revision_course_shares (code TEXT PRIMARY KEY, owner_id TEXT NOT NULL REFERENCES revision_accounts(id) ON DELETE CASCADE, source_course_id TEXT, course JSONB NOT NULL, member_ids TEXT[] NOT NULL DEFAULT '{}', created_at TIMESTAMPTZ NOT NULL DEFAULT NOW())`;
-    await sql`ALTER TABLE revision_course_shares ADD COLUMN IF NOT EXISTS source_course_id TEXT`;
-    await sql`ALTER TABLE revision_course_shares ADD COLUMN IF NOT EXISTS challenges JSONB NOT NULL DEFAULT '{}'::jsonb`;
+    for (let attempt = 0; ; attempt++) {
+      try { await createSchema(sql); return; }
+      catch (error) {
+        if (attempt >= 2 || !['23505', '42P07', '42710'].includes(String(error?.code || ''))) throw error;
+        await new Promise(resolve => setTimeout(resolve, 80 * (attempt + 1)));
+      }
+    }
   })().catch(error => { schemaReady = null; throw error; });
   return schemaReady;
 }
@@ -186,7 +196,7 @@ module.exports = async function account(req, res) {
       const code = String(body.code || '').trim().toUpperCase();
       const rows = await sql`SELECT cardinality(member_ids) AS participants, challenges FROM revision_course_shares WHERE code = ${code} AND ${user.id} = ANY(member_ids) LIMIT 1`;
       if (!rows.length) return response(res, 404, { error: 'Partage introuvable.' });
-      return response(res, 200, { participants: Number(rows[0].participants), challenges: rows[0].challenges || [] });
+      return response(res, 200, { participants: Number(rows[0].participants), challenges: rows[0].challenges || {} });
     }
     if (req.method === 'POST' && action === 'share-challenge-submit') {
       const code = String(body.code || '').trim().toUpperCase();
@@ -194,9 +204,29 @@ module.exports = async function account(req, res) {
       const score = Number(body.score);
       const maxScore = Number(body.maxScore);
       if (!/^[A-Z0-9]{12}$/.test(code) || !/^[\w-]{1,80}$/.test(challengeId) || !Number.isInteger(score) || !Number.isInteger(maxScore) || score < 0 || maxScore < 1 || score > maxScore) return response(res, 400, { error: 'Résultat de défi invalide.' });
-      const rows = await sql`UPDATE revision_course_shares SET challenges = jsonb_set(CASE WHEN jsonb_typeof(challenges) = 'object' THEN challenges ELSE '{}'::jsonb END, ARRAY[${challengeId}], COALESCE((CASE WHEN jsonb_typeof(challenges) = 'object' THEN challenges ELSE '{}'::jsonb END) -> ${challengeId}, '[]'::jsonb) || jsonb_build_array(jsonb_build_object('accountId', ${user.id}, 'name', ${user.name}, 'score', ${score}, 'maxScore', ${maxScore}, 'updatedAt', NOW())), true) WHERE code = ${code} AND ${user.id} = ANY(member_ids) RETURNING challenges`;
+      const rows = await sql`
+        WITH eligible AS (
+          SELECT code, CASE WHEN jsonb_typeof(challenges) = 'object' THEN challenges ELSE '{}'::jsonb END AS all_challenges
+          FROM revision_course_shares WHERE code = ${code} AND ${user.id} = ANY(member_ids)
+        ), prepared_challenge AS (
+          SELECT code, all_challenges,
+            CASE
+              WHEN jsonb_typeof(all_challenges -> ${challengeId}) = 'object' THEN all_challenges -> ${challengeId}
+              WHEN jsonb_typeof(all_challenges -> ${challengeId}) = 'array' THEN COALESCE(
+                (SELECT jsonb_object_agg(item.value ->> 'accountId', item.value ORDER BY item.ordinal)
+                 FROM jsonb_array_elements(all_challenges -> ${challengeId}) WITH ORDINALITY AS item(value, ordinal)
+                 WHERE item.value ? 'accountId'), '{}'::jsonb)
+              ELSE '{}'::jsonb
+            END AS scores
+          FROM eligible
+        )
+        UPDATE revision_course_shares AS target_row
+        SET challenges = jsonb_set(prepared_challenge.all_challenges, ARRAY[${challengeId}],
+          jsonb_set(prepared_challenge.scores, ARRAY[${user.id}],
+            jsonb_build_object('accountId', ${user.id}, 'name', ${user.name}, 'score', ${score}, 'maxScore', ${maxScore}, 'updatedAt', NOW()), true), true)
+        FROM prepared_challenge WHERE target_row.code = prepared_challenge.code RETURNING target_row.challenges`;
       if (!rows.length) return response(res, 404, { error: 'Tu ne fais pas partie de ce cours partagé.' });
-      return response(res, 200, { challenges: rows[0].challenges || [] });
+      return response(res, 200, { challenges: rows[0].challenges || {} });
     }
     return response(res, 400, { error: 'Action de compte inconnue.' });
   } catch (error) {

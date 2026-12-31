@@ -696,7 +696,7 @@ const VUES = {
     };
     app.querySelectorAll('[data-make-share]').forEach(button=>button.onclick=async()=>{
       button.disabled=true;const message=q('#share-message');
-      try{await window.account.syncNow();const result=await window.account.shareCourse(button.dataset.makeShare);message.textContent=`Code à partager : ${result.code}`;try{await navigator.clipboard.writeText(result.code);message.textContent+= ' · copié';}catch{}}
+      try{await window.account.syncNow();const course=perso.find(item=>String(item.id)===button.dataset.makeShare);const result=course?.sharedCode?{code:course.sharedCode}:await window.account.shareCourse(button.dataset.makeShare);if(course&&!course.sharedCode){course.sharedCode=result.code;course.sharedParticipants=1;ecrire('perso',perso);recharger();}message.textContent=`Code à partager : ${result.code}`;try{await navigator.clipboard.writeText(result.code);message.textContent+= ' · copié';}catch{}}
       catch(error){message.textContent=error.message;}
       button.disabled=false;
     });
@@ -713,9 +713,9 @@ const VUES = {
         <div id="classroom-material-list" class="classroom-material-list"></div>
       </div>
       <div class="q upload-drop" id="upload-drop">
-        <label style="font-weight:600;display:block;margin-bottom:8px">Fichiers à importer</label>
-        <input type="file" class="field" id="f" multiple accept=".zip,.pdf,.pptx,.txt,.md,.csv,.c,.h,.py,.java,.js,application/pdf,application/vnd.openxmlformats-officedocument.presentationml.presentation,text/plain,text/csv">
-        <p class="upload-hint">PDF, PowerPoint (.pptx), ZIP, texte et code. Sur Android, partage un fichier de 3 Mo maximum depuis le menu de ton téléphone vers l’application installée; pour un fichier plus gros, choisis-le ici.</p>
+        <label for="f" style="font-weight:600;display:block;margin-bottom:8px">Fichiers à importer</label>
+        <input type="file" class="field" id="f" multiple aria-describedby="upload-hint upload-summary" accept=".zip,.pdf,.pptx,.txt,.md,.csv,.c,.h,.py,.java,.js,application/pdf,application/vnd.openxmlformats-officedocument.presentationml.presentation,text/plain,text/csv">
+        <p id="upload-hint" class="upload-hint">PDF, PowerPoint (.pptx), ZIP, texte et code. Sur Android, partage un fichier de 3 Mo maximum depuis le menu de ton téléphone vers l’application installée; pour un fichier plus gros, choisis-le ici.</p>
         <p id="upload-summary" class="upload-summary" aria-live="polite">Aucun fichier sélectionné</p>
       </div>
       <div class="q">
@@ -849,26 +849,27 @@ const VUES = {
         <h3>Clé API Groq personnelle</h3>
         <p>Ta clé personnelle est prioritaire pour ton compte et remplace la clé du site jusqu’à sa suspension ou sa suppression. Elle reste enregistrée sur cet appareil et une copie chiffrée avec ton mot de passe est synchronisée pour tes autres appareils.</p>
         <label for="cle"><strong>Clé API</strong></label>
-        <input class="field" type="password" id="cle" value="${esc(personalKey)}" placeholder="gsk_…" autocomplete="new-password" spellcheck="false">
+        <div class="password-field"><input class="field" type="password" id="cle" value="${esc(personalKey)}" placeholder="gsk_…" autocomplete="new-password" spellcheck="false"><button class="password-toggle" type="button" data-password-toggle="cle" aria-controls="cle" aria-label="Afficher la clé Groq" aria-pressed="false">Afficher</button></div>
         <p><a href="https://console.groq.com/keys" target="_blank" rel="noopener noreferrer">Créer ou gérer ma clé sur Groq ↗</a></p>
-        <label for="key-account-password">Mot de passe du compte <small>(demandé seulement si le chiffrement de synchronisation doit être réactivé)</small></label>
-        <input class="field" type="password" id="key-account-password" autocomplete="current-password" placeholder="Facultatif">
+        <label for="key-account-password">Mot de passe du compte <small>(pour chiffrer ou récupérer la clé synchronisée)</small></label>
+        <div class="password-field"><input class="field" type="password" id="key-account-password" autocomplete="current-password" placeholder="Mot de passe du compte"><button class="password-toggle" type="button" data-password-toggle="key-account-password" aria-controls="key-account-password" aria-label="Afficher le mot de passe du compte" aria-pressed="false">Afficher</button></div>
         <div class="key-actions">
           <button class="on primary" id="save-key">Enregistrer et activer</button>
+          ${personalKey ? '' : '<button type="button" id="restore-key">Récupérer une clé synchronisée</button>'}
           ${personalKey ? `<button id="toggle-key">${keySuspended ? 'Réactiver la clé' : 'Suspendre la clé'}</button><button class="bad" id="delete-key">Supprimer la clé</button>` : ''}
         </div>
         <p class="key-status" id="key-status" aria-live="polite">${keyStatus}</p>
       </div>
       <div class="q classroom-settings">
         <h3>Google Classroom</h3>
-        <p>Connecte ton compte Google pour parcourir tes classes et transformer les documents partagés en cours de révision.</p>
+        <p>Connecte ton compte Google pour parcourir tes classes et transformer les documents partagés en cours de révision. Google demande une autorisation de lecture seule de Drive pour importer les pièces jointes; cette portée couvre techniquement tous les fichiers Drive de ton compte, même si l’application ne liste que les ressources Classroom.</p>
         <p id="classroom-status" role="status">Vérification de la connexion…</p>
         <div class="key-actions"><button type="button" class="on" id="classroom-connect">Connecter Google Classroom</button><button type="button" class="bad" id="classroom-disconnect" hidden>Déconnecter</button></div>
       </div>
       <div class="q">
         <label style="font-weight:700;display:block;margin-bottom:8px">🤖 Modèle IA</label>
-        <input class="field" id="modele" value="${esc(lire('modele', 'openai/gpt-oss-120b'))}" placeholder="openai/gpt-oss-120b">
-        <p>Ce choix est enregistré uniquement dans ton compte et s’applique à tes demandes IA sur tous tes appareils.</p>
+        <input class="field" id="modele" maxlength="100" value="${esc(lire('modele', 'openai/gpt-oss-120b'))}" placeholder="openai/gpt-oss-120b" spellcheck="false">
+        <p id="model-status" role="status">Ce choix est enregistré uniquement dans ton compte et s’applique à tes demandes IA sur tous tes appareils.</p>
       </div>
       <div class="bar">
         <button class="on primary" id="ok">💾 Enregistrer</button>
@@ -889,11 +890,42 @@ const VUES = {
     `;
 
     q('#ok').onclick = e => {
-      ecrire('modele', q('#modele').value.trim());
+      const model = q('#modele').value.trim();
+      if (!/^[\w./-]{1,100}$/.test(model)) {
+        q('#model-status').textContent = 'Entre un identifiant de modèle Groq sans espaces (100 caractères maximum).';
+        return;
+      }
+      ecrire('modele', model);
+      q('#model-status').textContent = 'Modèle enregistré dans ton compte.';
       const button = e.currentTarget;
       button.textContent = '✓ Enregistré';
       setTimeout(() => { if (button.isConnected) button.textContent = '💾 Enregistrer'; }, 2000);
     };
+
+    app.querySelectorAll('[data-password-toggle]').forEach(toggle => {
+      const input = q(`#${toggle.dataset.passwordToggle}`);
+      toggle.onclick = () => {
+        const visible = input.type === 'password';
+        input.type = visible ? 'text' : 'password';
+        toggle.textContent = visible ? 'Masquer' : 'Afficher';
+        toggle.setAttribute('aria-label', `${visible ? 'Masquer' : 'Afficher'} ${input.id === 'cle' ? 'la clé Groq' : 'le mot de passe du compte'}`);
+        toggle.setAttribute('aria-pressed', String(visible));
+      };
+    });
+
+    q('#restore-key')?.addEventListener('click', async event => {
+      const button = event.currentTarget;
+      button.disabled = true;
+      q('#key-status').textContent = 'Déchiffrement de la clé synchronisée…';
+      try {
+        await window.account.restoreApiKey(q('#key-account-password').value);
+        VUES.reglages();
+        q('#key-status').textContent = 'Clé Groq récupérée sur cet appareil.';
+      } catch (error) {
+        q('#key-status').textContent = error.message;
+        button.disabled = false;
+      }
+    });
 
     const classroomStatus = q('#classroom-status');
     const classroomConnect = q('#classroom-connect');
@@ -1121,9 +1153,9 @@ page = (c, tab) => {
   app.querySelector('[data-course-share]')?.addEventListener('click', async event => {
     const button=event.currentTarget;const status=q('#course-share-status');button.disabled=true;status.textContent='Création du code…';
     try{
-      const result=await window.account.shareCourse(button.dataset.courseShare);
       const source=perso.find(item=>String(item.id)===button.dataset.courseShare);
-      if(source){source.sharedCode=result.code;source.sharedParticipants=1;ecrire('perso',perso);c.sharedCode=result.code;c.sharedParticipants=1;recharger();q('nav')?.insertAdjacentHTML('beforeend',`<button data-go="${esc(c.id)}-defi">Défi groupe</button>`);}
+      const result=source?.sharedCode?{code:source.sharedCode}:await window.account.shareCourse(button.dataset.courseShare);
+      if(source&&!source.sharedCode){source.sharedCode=result.code;source.sharedParticipants=1;ecrire('perso',perso);c.sharedCode=result.code;c.sharedParticipants=1;recharger();q('nav')?.insertAdjacentHTML('beforeend',`<button data-go="${esc(c.id)}-defi">Défi groupe</button>`);}
       const shareUrl=`${location.origin}/#partager-${result.code}`;
       status.textContent=`Code ${result.code} · lien prêt à partager`;
       if(navigator.share){try{await navigator.share({title:'Cours partagé · Mes révisions',text:`Rejoins mon cours avec le code ${result.code}.`,url:shareUrl});}catch(error){if(error.name!=='AbortError')status.textContent=`Code ${result.code} · ${shareUrl}`;}}
@@ -1140,10 +1172,10 @@ page = (c, tab) => {
     const renderChallenge=async()=>{
       if(index>=questions.length){
         if(!finished){finished=true;section.innerHTML=`<div class="q"><h2>Résultat du défi</h2><p>Ton score : <b>${score} / ${questions.length}</b></p><p id="challenge-status">Envoi du résultat au groupe…</p></div>`;try{await window.account.submitChallenge(c.sharedCode,challengeId,score,questions.length); }catch(error){q('#challenge-status').textContent=error.message;} }
-        const info=await window.account.shareInfo(c.sharedCode).catch(()=>({challenges:[]}));
-        const scores=arr(info.challenges?.[challengeId]).sort((a,b)=>b.score-a.score);
-        const latest=new Map();for(const row of scores)latest.set(row.accountId,row);
-        const leaderboard=[...latest.values()].sort((a,b)=>b.score-a.score);
+        const info=await window.account.shareInfo(c.sharedCode).catch(()=>({challenges:{}}));
+        const storedScores=info.challenges?.[challengeId]||{};
+        const scores=Array.isArray(storedScores)?storedScores:Object.values(storedScores);
+        const leaderboard=scores.sort((a,b)=>b.score-a.score);
         const status=q('#challenge-status');if(status)status.textContent='Résultat enregistré dans la session du cours.';
         section.insertAdjacentHTML('beforeend',`<div class="q challenge-board"><h3>Classement du groupe</h3>${leaderboard.length?`<ol>${leaderboard.map(row=>`<li><b>${esc(row.name)}</b><span>${Number(row.score)||0} / ${Number(row.maxScore)||questions.length}</span></li>`).join('')}</ol>`:'<p>Tu ouvres le défi. Invite tes camarades avec le même code.</p>'}</div><button type="button" data-go="${c.id}-defi">Rejouer le défi</button>`);
         return;

@@ -27,16 +27,16 @@ Pour l’hébergement Vercel, ajouter `DATABASE_URL` et `GROQ_API_KEY` dans les 
 
 ## Google Classroom
 
-L’intégration permet de lister les classes actives, les ressources et les devoirs, puis d’importer leurs fichiers Google Drive dans le générateur de cours. Elle demande un client OAuth Web dans Google Cloud, l’API Google Classroom activée, un écran de consentement configuré et ces variables d’environnement :
+L’intégration permet de lister les classes actives, les ressources et les devoirs, puis d’importer leurs fichiers Google Drive dans le générateur de cours. Elle demande un client OAuth Web dans Google Cloud, les API Google Classroom et Google Drive activées, un écran de consentement configuré et ces variables d’environnement :
 
 - `GOOGLE_CLIENT_ID`
 - `GOOGLE_CLIENT_SECRET`
 - `GOOGLE_REDIRECT_URI` — l’URL publique du projet suivie de `/api/classroom-callback`
 - `CLASSROOM_TOKEN_ENCRYPTION_KEY` — clé aléatoire de 32 octets en base64 ou hexadécimal
 
-Pour générer la clé de chiffrement, lance `node -e "console.log(require('node:crypto').randomBytes(32).toString('base64'))"` et colle le résultat dans `CLASSROOM_TOKEN_ENCRYPTION_KEY`.
+Pour créer le client OAuth Web, ouvre [Google Cloud Console · Identifiants](https://console.cloud.google.com/apis/credentials), configure l’écran de consentement, active les API Classroom et Drive, puis ajoute `https://revision-fr.vercel.app/api/classroom-callback` aux URI de redirection autorisés. Pour générer la clé de chiffrement, lance `node -e "console.log(require('node:crypto').randomBytes(32).toString('base64'))"` et colle le résultat dans `CLASSROOM_TOKEN_ENCRYPTION_KEY`.
 
-Dans Google Cloud, autoriser exactement la même URL de retour OAuth. Les jetons de renouvellement sont chiffrés côté serveur dans Neon. Le bouton Classroom reste désactivé tant que ces paramètres ne sont pas présents. Google peut aussi demander la validation de l’écran de consentement pour les utilisateurs en dehors du groupe de test.
+Les jetons de renouvellement sont chiffrés côté serveur dans Neon. Le bouton Classroom reste désactivé tant que ces paramètres ne sont pas présents. L’import direct de pièces jointes demande la portée `drive.readonly`, qui couvre la lecture de tout Drive; Google la classe comme portée restreinte. Une publication ouverte à tous peut demander la vérification OAuth de Google et une évaluation de sécurité. [Scopes et vérification Drive](https://developers.google.com/workspace/drive/api/guides/api-specific-auth)
 
 ## Partage depuis un téléphone
 

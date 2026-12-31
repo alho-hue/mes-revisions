@@ -8,6 +8,12 @@ const MAX_UPLOAD_BYTES = 3 * 1024 * 1024;
 let schemaReady;
 
 function reply(res, status, payload) { return res.status(status).json(payload); }
+function sharePage(res, status, title, message) {
+  const escape = value => String(value || '').replace(/[&<>"']/g, character => `&#${character.charCodeAt(0)};`);
+  res.statusCode = status;
+  res.setHeader('Content-Type', 'text/html; charset=utf-8');
+  return res.end(`<!doctype html><html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${escape(title)} · Mes révisions</title><style>*{box-sizing:border-box}body{width:100%;max-width:608px;margin:12vh auto;padding:24px;font:16px system-ui,sans-serif;color:#171717;background:#fffdf6}main{padding:24px;border:2px solid;border-radius:12px;box-shadow:6px 6px 0}h1{font-size:1.5rem}a{display:inline-block;margin-top:16px;padding:12px 18px;border:2px solid;border-radius:8px;background:#ffe14b;color:inherit;font-weight:700;text-decoration:none}</style></head><body><main><h1>${escape(title)}</h1><p>${escape(message)}</p><a href="/#compte">Ouvrir Mes révisions</a></main></body></html>`);
+}
 function hash(value) { return createHash('sha256').update(value).digest('hex'); }
 function tokenFrom(req) {
   const part = String(req.headers.cookie || '').split(';').map(value => value.trim()).find(value => value.startsWith(`${COOKIE}=`));
@@ -16,7 +22,17 @@ function tokenFrom(req) {
 async function getSql() {
   if (!process.env.DATABASE_URL) throw Object.assign(new Error('Base de données indisponible.'), { status: 503 });
   const sql = neon(process.env.DATABASE_URL);
-  if (!schemaReady) schemaReady = sql`CREATE TABLE IF NOT EXISTS revision_incoming_uploads (token TEXT PRIMARY KEY, account_id TEXT NOT NULL REFERENCES revision_accounts(id) ON DELETE CASCADE, filename TEXT NOT NULL, content_type TEXT NOT NULL, data_base64 TEXT NOT NULL, expires_at TIMESTAMPTZ NOT NULL)`.catch(error => { schemaReady = null; throw error; });
+  if (!schemaReady) schemaReady = (async () => {
+    for (let attempt = 0; ; attempt++) {
+      try {
+        await sql`CREATE TABLE IF NOT EXISTS revision_incoming_uploads (token TEXT PRIMARY KEY, account_id TEXT NOT NULL REFERENCES revision_accounts(id) ON DELETE CASCADE, filename TEXT NOT NULL, content_type TEXT NOT NULL, data_base64 TEXT NOT NULL, expires_at TIMESTAMPTZ NOT NULL)`;
+        return;
+      } catch (error) {
+        if (attempt >= 2 || !['23505', '42P07', '42710'].includes(String(error?.code || ''))) throw error;
+        await new Promise(resolve => setTimeout(resolve, 80 * (attempt + 1)));
+      }
+    }
+  })().catch(error => { schemaReady = null; throw error; });
   await schemaReady;
   return sql;
 }
@@ -76,7 +92,9 @@ module.exports = async function shareTarget(req, res) {
   try {
     const sql = await getSql();
     const userId = await accountId(req, sql);
-    if (!userId) return reply(res, 401, { error: 'Connecte-toi sur cet appareil avant de partager un fichier à Mes révisions.' });
+    if (!userId) return req.method === 'POST'
+      ? sharePage(res, 401, 'Connecte-toi avant le partage', 'Aucun fichier n’a été importé. Connecte-toi sur cet appareil, puis repartage le fichier depuis ton téléphone.')
+      : reply(res, 401, { error: 'Connecte-toi sur cet appareil avant de partager un fichier à Mes révisions.' });
     if (req.method === 'POST') {
       if (!String(req.headers['content-type'] || '').toLowerCase().startsWith('multipart/form-data')) return reply(res, 415, { error: 'Un formulaire de fichier est attendu.' });
       const file = parseFile(String(req.headers['content-type']), await readBody(req));
@@ -98,6 +116,7 @@ module.exports = async function shareTarget(req, res) {
     return reply(res, 405, { error: 'Méthode non autorisée.' });
   } catch (error) {
     console.error('Share target error:', error?.code || error?.status || 'unknown error');
+    if (req.method === 'POST') return sharePage(res, error.status || 503, 'Partage impossible', error.status ? error.message : 'Le fichier ne peut pas être reçu maintenant. Ouvre Importer et choisis-le directement.');
     return reply(res, error.status || 503, { error: error.status ? error.message : 'Impossible de recevoir le fichier partagé. Réessaie avec le bouton Importer.' });
   }
 };

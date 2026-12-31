@@ -510,6 +510,15 @@
     },
     syncNow,
     prepareApiKeySync,
+    async restoreApiKey(password) {
+      if (!password) throw Error('Saisis le mot de passe de ton compte pour récupérer la clé synchronisée.');
+      const remote = (await request('/api/account?action=sync')).data || {};
+      if (!remote.apiKeyVault) throw Error('Aucune clé Groq chiffrée n’a été enregistrée dans ce compte.');
+      const value = await decryptApiKeyWithPassword(remote.apiKeyVault, password);
+      if (!value?.key) throw Error('La clé Groq synchronisée est vide ou illisible.');
+      apiKeyVaultEnvelope = remote.apiKeyVault;
+      return { suspended: value.suspended === true };
+    },
     async shareCourse(courseId) {
       if (state.offline) throw Error('Reconnecte-toi pour créer un partage de cours.');
       await syncNow();
