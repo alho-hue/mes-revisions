@@ -8,6 +8,7 @@ try {
 let liste = [5, 3, 7];
 let timer;
 let examenTimer;
+if ('scrollRestoration' in history) history.scrollRestoration = 'manual';
 let favoris = [];
 try {
   const savedFavoris = JSON.parse(localStorage.getItem('favoris'));
@@ -140,8 +141,9 @@ function page(c, tab) {
     ['sim', 'Simulateur'],
     ['cartes', 'Cartes'],
     ['quiz', 'Quiz'],
-    ['td', 'Exercices']
-  ].filter(t => !['sim', 'pas'].includes(t[0]) || c.sim);
+    ['td', 'Exercices'],
+    ['defi', 'Défi groupe']
+  ].filter(t => (!['sim', 'pas'].includes(t[0]) || c.sim) && (t[0] !== 'defi' || c.sharedCode));
   if (!tabs.some(t => t[0] === tab)) tab = 'lecons';
 
   const isFavori = favoris.includes(c.id);
@@ -150,10 +152,14 @@ function page(c, tab) {
     <button data-go="">← Tous les cours</button>
     <div class="course-header">
       <h1>${c.titre}</h1>
+      <div class="course-actions">
+      <button data-course-share="${c.id}">Partager le cours</button>
       <button data-fav="${c.id}" class="${isFavori ? 'on' : ''}" aria-label="${isFavori ? 'Retirer des favoris' : 'Ajouter aux favoris'}">
         ${isFavori ? '⭐ Favori' : '☆ Ajouter favori'}
       </button>
+      </div>
     </div>
+    <p class="course-share-status" id="course-share-status" aria-live="polite"></p>
     <nav aria-label="Navigation du cours">
       ${tabs.map(t => `<button class="${t[0] == tab ? 'on' : ''}" data-go="${c.id}-${t[0]}">${t[1]}</button>`).join('')}
     </nav>
@@ -392,27 +398,47 @@ function dessin(h) {
 function route() {
   clearInterval(timer);
   clearInterval(examenTimer);
-  const scrollBehavior = document.documentElement.style.scrollBehavior;
-  document.documentElement.style.scrollBehavior = 'auto';
-  window.scrollTo(0, 0);
-  document.documentElement.style.scrollBehavior = scrollBehavior;
+  const scrollToTop = () => {
+    const scrollBehavior = document.documentElement.style.scrollBehavior;
+    document.documentElement.style.scrollBehavior = 'auto';
+    window.scrollTo(0, 0);
+    document.documentElement.style.scrollBehavior = scrollBehavior;
+  };
+  scrollToTop();
+  requestAnimationFrame(() => requestAnimationFrame(scrollToTop));
   if (!window.account?.state?.user && location.hash !== '#compte') {
     location.hash = 'compte';
     return;
   }
-  const [id, tab] = location.hash.slice(1).split('-');
-  const c = COURS.find(x => x.id == id);
-  c ? page(c, tab || 'lecons') : accueil();
+  // ia.js replaces the built-in course view with the account-scoped views.
+  // Wait for it before rendering so the reference course never flashes on screen.
+  if (typeof VUES === 'undefined') return;
+  const hash = location.hash.slice(1);
+  const c = COURS.find(course => hash.startsWith(`${course.id}-`));
+  if (c) {
+    const tab = hash.slice(c.id.length + 1);
+    page(c, tab || 'lecons');
+    return;
+  }
+  accueil();
+}
+
+function navigateToRoute(destination) {
+  const hash = destination ? `#${destination}` : '';
+  const nextUrl = `${location.pathname}${location.search}${hash}`;
+  const currentUrl = `${location.pathname}${location.search}${location.hash}`;
+  if (currentUrl !== nextUrl) history.pushState({ appRoute: true }, '', nextUrl);
+  route();
 }
 
 document.addEventListener('click', e => {
   const g = e.target.closest('[data-go]');
   if (g) {
     if (!window.account?.state?.user && g.dataset.go !== 'compte') {
-      location.hash = 'compte';
+      navigateToRoute('compte');
       return;
     }
-    location.hash = g.dataset.go;
+    navigateToRoute(g.dataset.go);
     return;
   }
 
@@ -459,5 +485,15 @@ document.addEventListener('keydown', e => {
   }
 });
 
-addEventListener('hashchange', route);
-route();
+let popstateHash = null;
+addEventListener('popstate', () => {
+  popstateHash = location.hash;
+  route();
+});
+addEventListener('hashchange', () => {
+  if (popstateHash === location.hash) {
+    popstateHash = null;
+    return;
+  }
+  route();
+});

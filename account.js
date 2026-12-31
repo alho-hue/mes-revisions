@@ -1,5 +1,5 @@
 (() => {
-  const KEYS = ['perso', 'vu', 'favoris', 'streak', 'modele', 'theme'];
+  const KEYS = ['perso', 'vu', 'favoris', 'streak', 'modele', 'theme', 'notes', 'ai_history', 'cle', 'cle_suspendue'];
   const LAST_USER_KEY = 'account_last_user';
   const LAST_NAME_KEY = 'account_last_name';
   const SIGNED_OUT_KEY = 'account_signed_out';
@@ -11,6 +11,12 @@
   let mutationVersion = 0;
   let pendingWrite = Promise.resolve();
   let dbPromise;
+  let apiKeyVaultKey = null;
+  let apiKeyVaultPassword = null;
+  let apiKeyVaultSalt = null;
+  let apiKeyVaultConfigured = false;
+  let apiKeyVaultEnvelope = null;
+  let apiKeyVaultDeleteRequested = false;
   const nativeSet = Storage.prototype.setItem;
   const nativeRemove = Storage.prototype.removeItem;
   const nativeClear = Storage.prototype.clear;
@@ -84,6 +90,140 @@
     } finally { quiet = false; }
   }
 
+  async function deriveApiKeyVaultKey(password, salt) {
+    const material = await crypto.subtle.importKey('raw', new TextEncoder().encode(password), 'PBKDF2', false, ['deriveKey']);
+    return crypto.subtle.deriveKey(
+      { name: 'PBKDF2', salt, iterations: 310_000, hash: 'SHA-256' },
+      material,
+      { name: 'AES-GCM', length: 256 },
+      false,
+      ['encrypt', 'decrypt']
+    );
+  }
+
+  function bytesToBase64(bytes) {
+    let binary = '';
+    for (const value of bytes) binary += String.fromCharCode(value);
+    return btoa(binary);
+  }
+
+  function base64ToBytes(value) {
+    return Uint8Array.from(atob(value), character => character.charCodeAt(0));
+  }
+
+  async function encryptApiKey(key, suspended) {
+    const iv = crypto.getRandomValues(new Uint8Array(12));
+    const salt = apiKeyVaultSalt || crypto.getRandomValues(new Uint8Array(16));
+    const derived = apiKeyVaultKey || (apiKeyVaultPassword ? await deriveApiKeyVaultKey(apiKeyVaultPassword, salt) : null);
+    if (!derived) throw Error('Reconnecte-toi pour synchroniser ta clé Groq.');
+    const plaintext = new TextEncoder().encode(JSON.stringify({ key, suspended: suspended === true }));
+    const encrypted = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, derived, plaintext);
+    apiKeyVaultKey = derived;
+    apiKeyVaultSalt = salt;
+    return JSON.stringify({ version: 1, salt: bytesToBase64(salt), iv: bytesToBase64(iv), data: bytesToBase64(new Uint8Array(encrypted)) });
+  }
+
+  async function decryptApiKey(vault) {
+    if (typeof vault !== 'string' || !vault) return null;
+    let envelope;
+    try { envelope = JSON.parse(vault); } catch { return null; }
+    if (envelope.version !== 1 || !envelope.salt || !envelope.iv || !envelope.data) return null;
+    const salt = base64ToBytes(envelope.salt);
+    const material = apiKeyVaultKey || (apiKeyVaultPassword ? await deriveApiKeyVaultKey(apiKeyVaultPassword, salt) : null);
+    if (!material) return { locked: true };
+    const decrypted = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: base64ToBytes(envelope.iv) }, material, base64ToBytes(envelope.data));
+    apiKeyVaultKey = material;
+    apiKeyVaultSalt = salt;
+    return JSON.parse(new TextDecoder().decode(decrypted));
+  }
+
+  async function protectSnapshot(snapshot) {
+    const result = { ...(snapshot || {}) };
+    const key = String(result.cle || '').trim();
+    const suspended = result.cle_suspendue === true;
+    delete result.cle;
+    delete result.cle_suspendue;
+    if (key && (apiKeyVaultKey || apiKeyVaultPassword)) {
+      result.apiKeyVault = await encryptApiKey(key, suspended);
+      apiKeyVaultConfigured = true;
+    } else if (key && (result.apiKeyVault || apiKeyVaultEnvelope)) {
+      // A remembered session can preserve its existing encrypted vault without decrypting it.
+      result.apiKeyVault = result.apiKeyVault || apiKeyVaultEnvelope;
+    } else if (!key && apiKeyVaultDeleteRequested) {
+      result.apiKeyVault = null;
+      apiKeyVaultConfigured = false;
+      apiKeyVaultEnvelope = null;
+      apiKeyVaultDeleteRequested = false;
+    } else if (apiKeyVaultEnvelope) {
+      // Keep the account copy when this device has not unlocked it yet.
+      result.apiKeyVault = apiKeyVaultEnvelope;
+    }
+    return result;
+  }
+
+  async function unlockSnapshot(snapshot) {
+    const result = { ...(snapshot || {}) };
+    if (!result.apiKeyVault) {
+      const localKey = localStorage.getItem('cle');
+      const localSuspended = localStorage.getItem('cle_suspendue');
+      if (localKey !== null) result.cle = JSON.parse(localKey);
+      if (localSuspended !== null) result.cle_suspendue = JSON.parse(localSuspended);
+      return result;
+    }
+    apiKeyVaultEnvelope = result.apiKeyVault;
+    try {
+      const unlocked = await decryptApiKey(result.apiKeyVault);
+      apiKeyVaultConfigured = true;
+      if (unlocked && !unlocked.locked) {
+        result.cle = unlocked.key;
+        result.cle_suspendue = unlocked.suspended === true;
+      } else if (unlocked?.locked) {
+        const localKey = localStorage.getItem('cle');
+        const localSuspended = localStorage.getItem('cle_suspendue');
+        if (localKey !== null) result.cle = JSON.parse(localKey);
+        if (localSuspended !== null) result.cle_suspendue = JSON.parse(localSuspended);
+      }
+    } catch { state.status = 'La clé API enregistrée est protégée par ton mot de passe; reconnecte-toi pour la déverrouiller.'; }
+    return result;
+  }
+
+  async function prepareApiKeySync(password = '') {
+    if (apiKeyVaultKey) return true;
+    if (!password) throw Error('Saisis le mot de passe de ton compte pour chiffrer la clé et la synchroniser.');
+    const remote = (await request('/api/account?action=sync')).data || {};
+    if (remote.apiKeyVault) {
+      await decryptApiKeyWithPassword(remote.apiKeyVault, password);
+      return true;
+    }
+    apiKeyVaultSalt = crypto.getRandomValues(new Uint8Array(16));
+    apiKeyVaultKey = await deriveApiKeyVaultKey(password, apiKeyVaultSalt);
+    return true;
+  }
+
+  async function decryptApiKeyWithPassword(vault, password) {
+    let envelope;
+    try { envelope = JSON.parse(vault); } catch { throw Error('La clé synchronisée est illisible.'); }
+    if (envelope.version !== 1 || !envelope.salt || !envelope.iv || !envelope.data) throw Error('La clé synchronisée est illisible.');
+    const salt = base64ToBytes(envelope.salt);
+    let derived;
+    try {
+      derived = await deriveApiKeyVaultKey(password, salt);
+      const decrypted = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: base64ToBytes(envelope.iv) }, derived, base64ToBytes(envelope.data));
+      const value = JSON.parse(new TextDecoder().decode(decrypted));
+      apiKeyVaultKey = derived;
+      apiKeyVaultSalt = salt;
+      apiKeyVaultConfigured = true;
+      if (value?.key) {
+        quiet = true;
+        try {
+          nativeSet.call(localStorage, 'cle', JSON.stringify(value.key));
+          nativeSet.call(localStorage, 'cle_suspendue', JSON.stringify(value.suspended === true));
+        } finally { quiet = false; }
+      }
+      return value;
+    } catch { throw Error('Mot de passe incorrect pour déverrouiller la clé synchronisée.'); }
+  }
+
   function mergeSnapshots(remote, local) {
     const result = { ...(remote || {}), ...(local || {}) };
     const courses = new Map();
@@ -129,7 +269,8 @@
   }
 
   async function writeRemote(snapshot) {
-    await request('/api/account', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'sync', data: snapshot }) });
+    const safeData = await protectSnapshot(snapshot);
+    await request('/api/account', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'sync', data: safeData }) });
   }
 
   async function loadAccountData(includeLocal = false) {
@@ -138,7 +279,7 @@
     try { pending = await outboxAction('get', state.user.email); }
     catch { state.status = 'La sauvegarde locale est indisponible; garde cet onglet ouvert pendant la reprise.'; }
     const baseline = await outboxAction('get', state.user.email, undefined, baselineKey(state.user.email)).catch(() => null);
-    const remote = (await request('/api/account?action=sync')).data || {};
+    const remote = await unlockSnapshot((await request('/api/account?action=sync')).data || {});
     if (pending) {
       const merged = mergePendingSnapshot(remote, pending, baseline);
       applySnapshot(merged);
@@ -239,7 +380,10 @@
   };
   Storage.prototype.removeItem = function(key) {
     nativeRemove.call(this, key);
-    if (this === localStorage && KEYS.includes(String(key))) queueSync();
+    if (this === localStorage && KEYS.includes(String(key))) {
+      if (String(key) === 'cle' && !quiet) apiKeyVaultDeleteRequested = true;
+      queueSync();
+    }
   };
   Storage.prototype.clear = function() {
     nativeClear.call(this);
@@ -306,6 +450,13 @@
       if (previousEmail && previousEmail !== nextEmail) applySnapshot({});
       const preserveLocal = !previousEmail;
       nativeRemove.call(localStorage, SIGNED_OUT_KEY);
+      apiKeyVaultKey = null;
+      apiKeyVaultPassword = null;
+      apiKeyVaultSalt = null;
+      apiKeyVaultConfigured = false;
+      apiKeyVaultEnvelope = null;
+      apiKeyVaultDeleteRequested = false;
+      if (crypto?.subtle) apiKeyVaultPassword = password;
       state.user = result.user;
       state.error = '';
       state.offline = false;
@@ -318,6 +469,9 @@
         state.status = state.offline
           ? `Compte reconnu; Neon est temporairement indisponible. Tes données locales sont gardées. ${error.message}`
           : `Compte reconnu; synchronisation impossible : ${error.message}`;
+      }
+      if (apiKeyVaultPassword) {
+        apiKeyVaultPassword = null;
       }
       updateHeader();
       return result.user;
@@ -341,6 +495,12 @@
         await outboxAction('delete', email).catch(() => {});
         await outboxAction('delete', email, undefined, baselineKey(email)).catch(() => {});
       }
+      apiKeyVaultKey = null;
+      apiKeyVaultPassword = null;
+      apiKeyVaultSalt = null;
+      apiKeyVaultConfigured = false;
+      apiKeyVaultEnvelope = null;
+      apiKeyVaultDeleteRequested = false;
       state.user = null;
       state.offline = false;
       state.status = '';
@@ -348,6 +508,22 @@
       updateHeader();
       return { serverCleared };
     },
-    syncNow
+    syncNow,
+    prepareApiKeySync,
+    async shareCourse(courseId) {
+      if (state.offline) throw Error('Reconnecte-toi pour créer un partage de cours.');
+      await syncNow();
+      if (state.offline) throw Error('La synchronisation est indisponible. Réessaie quand le réseau sera revenu.');
+      return request('/api/account', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'share-create', courseId }) });
+    },
+    async joinCourse(code) {
+      return request('/api/account', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'share-join', code }) });
+    },
+    async shareInfo(code) {
+      return request('/api/account', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'share-info', code }) });
+    },
+    async submitChallenge(code, challengeId, score, maxScore) {
+      return request('/api/account', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'share-challenge-submit', code, challengeId, score, maxScore }) });
+    }
   };
 })();

@@ -2,6 +2,9 @@ const http = require('node:http');
 const fs = require('node:fs');
 const path = require('node:path');
 const accountApi = require('./api/account');
+const shareTargetApi = require('./api/share-target');
+const classroomApi = require('./api/classroom');
+const classroomCallbackApi = require('./api/classroom-callback');
 const { consumeAiQuota, authenticatedAccountId, MAX_COMPLETION_TOKENS } = require('./lib/ai-quota');
 
 const ROOT = __dirname;
@@ -143,6 +146,28 @@ const server = http.createServer(async (req, res) => {
   const url = new URL(req.url, 'http://localhost');
   const pathname = url.pathname;
   if (pathname === '/api/chat') return groq(req, res);
+  if (pathname === '/api/share-target') {
+    req.query = Object.fromEntries(url.searchParams.entries());
+    res.status = status => { res.statusCode = status; return res; };
+    res.json = value => json(res, res.statusCode || 200, value);
+    return shareTargetApi(req, res);
+  }
+  if (pathname === '/api/classroom' || pathname === '/api/classroom-callback') {
+    req.query = Object.fromEntries(url.searchParams.entries());
+    req.body = {};
+    if (req.method === 'POST') {
+      let raw = '';
+      for await (const chunk of req) {
+        raw += chunk;
+        if (raw.length > 64 * 1024) return json(res, 413, { error: 'Requête trop volumineuse.' });
+      }
+      try { req.body = raw ? JSON.parse(raw) : {}; }
+      catch { return json(res, 400, { error: 'Requête JSON invalide.' }); }
+    }
+    res.status = status => { res.statusCode = status; return res; };
+    res.json = value => json(res, res.statusCode || 200, value);
+    return pathname === '/api/classroom-callback' ? classroomCallbackApi(req, res) : classroomApi(req, res);
+  }
   if (pathname === '/api/account') {
     req.query = Object.fromEntries(url.searchParams.entries());
     req.body = {};

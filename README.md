@@ -1,41 +1,59 @@
 # Mes révisions
 
-Application mobile-first de révision pour les étudiants : la création d’un compte avec nom ou la connexion est nécessaire avant d’accéder aux cours, exercices, quiz et outils IA. Un compte permet de retrouver ses données sur plusieurs appareils.
+Application personnelle de révision, maintenant organisée pour plusieurs comptes. Chaque étudiant retrouve ses cours importés, sa progression, ses favoris, ses notes et ses conversations IA sur ses appareils.
 
-## Démarrage local
+## Lancer en local
 
 1. Installer Node.js 20 ou plus récent.
-2. Installer les dépendances avec `npm install`.
-3. Copier `.env.example` vers `.env` et renseigner `GROQ_API_KEY` et `DATABASE_URL`.
-4. Lancer `npm start`, puis ouvrir <http://127.0.0.1:8000>.
+2. Lancer `npm install`.
+3. Copier `.env.example` vers `.env`, puis ajouter `DATABASE_URL` et, si tu veux utiliser la clé IA du site en local, `GROQ_API_KEY`.
+4. Lancer `npm start` et ouvrir <http://127.0.0.1:8000>.
 
-L’IA peut aussi utiliser la clé personnelle saisie dans **Réglages**. Celle-ci reste dans le stockage local de l’appareil et n’est pas synchronisée au compte.
+## Comptes et données
 
-## Comptes et synchronisation
+PostgreSQL via Neon stocke les comptes, les sessions, les cours importés, les favoris, la progression, les notes, l’historique IA et les réglages. Les mots de passe sont dérivés avec scrypt; les sessions sont conservées sous forme de condensat dans des cookies HTTP-only. Le mot de passe du compte doit avoir au moins 8 caractères et être confirmé à l’inscription.
 
-Les comptes utilisent PostgreSQL via Neon et l’API serverless Vercel. Ajouter `DATABASE_URL` dans l’environnement **Production** de Vercel et dans `.env` pour le développement local. Les tables des comptes, sessions, données, quotas et limites de connexion sont créées automatiquement au premier appel. Le nom est demandé à la création. Le mot de passe demande au moins 8 caractères et doit être confirmé à la création. Les mots de passe sont dérivés avec scrypt; les sessions sont stockées sous forme de condensat et transmises dans un cookie HTTP-only.
+Un nouveau compte commence sans cours. Le cours intégré au dépôt sert uniquement d’exemple de structure pour la génération IA. L’import accepte PDF avec texte sélectionnable, PowerPoint `.pptx`, CSV, ZIP, texte et fichiers de code. Une présentation PowerPoint scannée ou composée uniquement d’images ne fournit pas de texte à importer.
 
-Les cours importés par l’utilisateur, la progression, les favoris, la série de révision, le thème et le modèle IA choisi sont synchronisés. Les clés Groq personnelles restent uniquement sur leur appareil. Le cours de démonstration sert de référence interne à la génération IA, mais n’est pas affiché dans le compte étudiant : un nouvel espace est vide jusqu’à l’importation du premier document.
+Les cours sont rangés par matière et date. Tu peux créer des notes mises en forme, les relier à des cours, partager leur texte depuis le menu de partage du téléphone et les imprimer en PDF. Les cours et notes ont aussi un export PDF imprimable depuis Réglages ou le bloc-notes. Les conversations avec l’IA gardent leur historique et reçoivent un titre à partir de la première réponse.
 
-## Quotas IA
+## IA, modèle et quotas
 
-Pour préserver la clé Groq du site, la clé serveur est limitée à 6 parties de génération de cours et 15 demandes au tuteur par compte et par jour, ainsi qu’à un budget quotidien global partagé. Une importation de document volumineux peut consommer plusieurs parties. Une clé Groq personnelle configurée dans **Réglages** contourne le quota de l’application; les limites de Groq continuent de s’appliquer à cette clé.
+Le champ **Modèle IA** est un réglage du compte : il s’applique aux demandes de cet utilisateur et suit son compte sur ses appareils. Il ne change pas le modèle des autres étudiants.
 
-## IA et clé Groq
+La clé Groq du serveur est lue dans `GROQ_API_KEY`; garde-la dans l’environnement du serveur Vercel ou dans `.env`, jamais dans Git. Le site autorise jusqu’à 10 parties de génération de cours et 25 demandes au tuteur par compte et par jour lorsqu’il utilise la clé commune, avec un plafond global journalier partagé. Les documents longs comptent comme plusieurs parties. Une clé personnelle active remplace la clé commune pour ce compte; sa suspension revient à la clé du site. Elle reste locale et une copie chiffrée avec le mot de passe du compte est synchronisée pour les autres appareils.
 
-`GROQ_API_KEY` est lue par le serveur et ne doit jamais être ajoutée au dépôt. `.env` est ignoré par Git. Depuis **Réglages**, une clé personnelle active remplace la clé serveur pour les demandes IA de cet appareil.
+Pour l’hébergement Vercel, ajouter `DATABASE_URL` et `GROQ_API_KEY` dans les variables d’environnement **Production**, puis redéployer. Les tables de comptes, de quotas, de partages et de données se créent au premier appel.
 
-## Mode hors ligne et panne de Neon
+## Google Classroom
 
-Après une première connexion sur un appareil, le shell PWA et les données locales permettent de relire les cours déjà présents sans réseau. Les changements sont placés dans une file locale puis synchronisés au retour de Neon. Les nouvelles connexions, créations de compte, synchronisations distantes et demandes IA attendent le retour du service; une clé Groq personnelle ne contourne pas l’indisponibilité de la base qui vérifie la session. Garde une exportation depuis **Réglages** pour les sauvegardes importantes, car effacer les données du navigateur peut supprimer les changements qui n’ont pas encore été synchronisés.
+L’intégration permet de lister les classes actives, les ressources et les devoirs, puis d’importer leurs fichiers Google Drive dans le générateur de cours. Elle demande un client OAuth Web dans Google Cloud, l’API Google Classroom activée, un écran de consentement configuré et ces variables d’environnement :
+
+- `GOOGLE_CLIENT_ID`
+- `GOOGLE_CLIENT_SECRET`
+- `GOOGLE_REDIRECT_URI` — l’URL publique du projet suivie de `/api/classroom-callback`
+- `CLASSROOM_TOKEN_ENCRYPTION_KEY` — clé aléatoire de 32 octets en base64 ou hexadécimal
+
+Pour générer la clé de chiffrement, lance `node -e "console.log(require('node:crypto').randomBytes(32).toString('base64'))"` et colle le résultat dans `CLASSROOM_TOKEN_ENCRYPTION_KEY`.
+
+Dans Google Cloud, autoriser exactement la même URL de retour OAuth. Les jetons de renouvellement sont chiffrés côté serveur dans Neon. Le bouton Classroom reste désactivé tant que ces paramètres ne sont pas présents. Google peut aussi demander la validation de l’écran de consentement pour les utilisateurs en dehors du groupe de test.
+
+## Partage depuis un téléphone
+
+Sur Android, l’application installée apparaît dans le menu de partage du téléphone pour les fichiers pris en charge jusqu’à 3 Mo. Les fichiers partagés sont stockés temporairement pendant dix minutes puis importés automatiquement. Pour les fichiers plus lourds, ouvrir **Importer** et choisir le fichier. Sur iPhone, choisir le fichier depuis l’application reste l’option prise en charge par Safari.
+
+## Mode hors ligne
+
+Après une première connexion sur un appareil, le shell PWA et les cours déjà synchronisés restent lisibles hors ligne. Les modifications locales sont mises en attente puis synchronisées au retour du réseau. La création de compte, la connexion, Classroom et les demandes IA nécessitent une connexion. Garde une sauvegarde exportée si tu effaces les données du navigateur avant leur synchronisation.
 
 ## Installation PWA
 
-Le site peut être installé depuis un navigateur compatible sur une adresse HTTPS. Les cours téléchargés sur l’appareil restent lisibles hors ligne. Les pages inconnues affichent une page 404 dédiée.
+Le site s’installe depuis un navigateur compatible sur HTTPS. Le manifeste ajoute un raccourci vers les cours et l’examen blanc; les pages inconnues affichent une vraie page 404.
 
-## Fichiers principaux
+## Principaux fichiers
 
-- `app.js`, `cours.js`, `ia.js` : navigation, cours, exercices et fonctions IA.
-- `account.js`, `api/account.js` : session de compte et synchronisation PostgreSQL.
-- `api/chat.js`, `server.js` : API Groq et serveur local.
-- `index.html`, `style.css`, `manifest.webmanifest`, `sw.js`, `pwa.js`, `icons/` : interface responsive et PWA.
+- `index.html`, `style.css`, `app.js`, `cours.js`, `ia.js` — interface, navigation, cours, notes et IA.
+- `account.js`, `api/account.js` — compte, synchronisation et partage de cours.
+- `api/chat.js`, `lib/ai-quota.js` — demandes Groq et quotas.
+- `api/classroom.js`, `api/classroom-callback.js`, `lib/classroom.js` — OAuth et import Classroom.
+- `api/share-target.js`, `manifest.webmanifest`, `sw.js`, `pwa.js` — partage de fichiers et PWA.

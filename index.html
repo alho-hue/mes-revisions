@@ -15,7 +15,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;700;900&family=JetBrains+Mono:wght@400;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="/style.css?v=14">
 </head>
 <body>
   <header class="header">
@@ -27,24 +27,31 @@
       <nav class="header-nav">
         <button data-go="" class="nav-btn home-nav" aria-label="Aller à l’accueil">ACCUEIL</button>
         <button data-go="import" class="nav-btn">IMPORTER</button>
+        <button data-go="bloc-notes" class="nav-btn">NOTES</button>
         <button data-go="examen" class="nav-btn">EXAMEN</button>
         <button data-go="compte" class="nav-btn" id="account-button">COMPTE</button>
+        <button data-go="partager" class="nav-btn">PARTAGER</button>
         <button data-go="reglages" class="nav-btn">RÉGLAGES</button>
         <button id="install-app" class="nav-btn" hidden>INSTALLER</button>
       </nav>
     </div>
   </header>
   <main id="app" role="main" aria-label="Application de révisions"></main>
-  <script src="account.js"></script>
+  <script src="/account.js?v=14"></script>
   <script>
     (async () => {
       await window.account.ready;
       const accountButton = document.getElementById('account-button');
       document.body.classList.toggle('logged-out', !window.account.state.user);
       accountButton.textContent = window.account.state.user ? (window.account.state.offline ? 'HORS LIGNE' : 'MON COMPTE') : 'CONNEXION';
-      if (!window.account.state.user) location.hash = 'compte';
+      if (!window.account.state.user) {
+        if (location.hash.startsWith('#partager-')) {
+          try { sessionStorage.setItem('pending_shared_course', location.hash.slice('#partager-'.length).toUpperCase()); } catch {}
+        }
+        location.hash = 'compte';
+      }
       else if (location.hash === '#compte') location.hash = '';
-      for (const source of ['cours.js', 'app.js', 'ia.js', 'pwa.js']) {
+      for (const source of ['/cours.js?v=14', '/app.js?v=14', '/ia.js?v=14', '/pwa.js?v=14']) {
         await new Promise((resolve, reject) => {
           const script = document.createElement('script');
           script.src = source;

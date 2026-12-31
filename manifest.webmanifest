@@ -27,5 +27,16 @@
   "shortcuts": [
     { "name": "Tous les cours", "url": "/" },
     { "name": "Examen blanc", "url": "/#examen" }
-  ]
+  ],
+  "share_target": {
+    "action": "/api/share-target",
+    "method": "POST",
+    "enctype": "multipart/form-data",
+    "params": {
+      "title": "title",
+      "text": "text",
+      "url": "url",
+      "files": [{ "name": "files", "accept": ["application/pdf", "application/vnd.openxmlformats-officedocument.presentationml.presentation", "application/zip", "text/plain", "text/csv", ".pdf", ".pptx", ".zip", ".txt", ".md", ".csv"] }]
+    }
+  }
 }
