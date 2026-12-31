@@ -443,8 +443,8 @@
   window.account = {
     state,
     ready,
-    async signIn(action, email, password, name) {
-      const result = await request('/api/account', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action, email, password, name }) });
+    async signIn(action, email, password, name, termsAccepted = false) {
+      const result = await request('/api/account', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action, email, password, name, termsAccepted }) });
       const nextEmail = accountEmail(result.user.email);
       const previousEmail = lastUser();
       if (previousEmail && previousEmail !== nextEmail) applySnapshot({});
@@ -475,6 +475,9 @@
       }
       updateHeader();
       return result.user;
+    },
+    async deleteAccount(password) {
+      return request('/api/account', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'delete-account', password }) });
     },
     async signOut() {
       const email = state.user?.email;

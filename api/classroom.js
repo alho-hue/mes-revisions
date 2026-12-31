@@ -50,13 +50,25 @@ module.exports = async function classroomApi(req, res) {
       const rows = classroom.configured()
         ? await sql`SELECT google_email, connected_at FROM revision_google_classroom WHERE account_id = ${user.id} LIMIT 1`
         : [];
-      return json(res, 200, { configured: classroom.configured(), connected: rows.length > 0, email: rows[0]?.google_email || '', connectedAt: rows[0]?.connected_at || null });
+      return json(res, 200, { configured: classroom.configured(), pickerConfigured: classroom.pickerConfigured(), connected: rows.length > 0, email: rows[0]?.google_email || '', connectedAt: rows[0]?.connected_at || null });
+    }
+    if (action === 'picker-config' && req.method === 'GET') {
+      if (!classroom.configured()) return json(res, 503, { error: 'La connexion Google Classroom doit être configurée par l’administrateur du site.' });
+      if (!classroom.pickerConfigured()) return json(res, 503, { error: 'Le sélecteur sécurisé Google Drive n’est pas encore configuré.' });
+      const accessToken = await classroom.accessToken(sql, user.id);
+      const stored = await classroom.getStored(sql, user.id);
+      return json(res, 200, {
+        accessToken,
+        expiresAt: Number(stored?.expiry_date || Date.now() + 3_600_000),
+        apiKey: process.env.GOOGLE_PICKER_API_KEY,
+        appId: process.env.GOOGLE_CLOUD_PROJECT_NUMBER
+      });
     }
     if (action === 'connect' && req.method === 'GET') {
       if (!classroom.configured()) return json(res, 503, { error: 'La connexion Google Classroom doit être configurée par l’administrateur du site.' });
       const state = randomBytes(32).toString('base64url');
       classroom.secureCookie(req, res, classroom.STATE_COOKIE, state, 600);
-      const params = new URLSearchParams({ client_id: process.env.GOOGLE_CLIENT_ID, redirect_uri: process.env.GOOGLE_REDIRECT_URI, response_type: 'code', scope: ['openid', 'email', 'https://www.googleapis.com/auth/classroom.courses.readonly', 'https://www.googleapis.com/auth/classroom.courseworkmaterials.readonly', 'https://www.googleapis.com/auth/classroom.coursework.me.readonly', 'https://www.googleapis.com/auth/drive.readonly'].join(' '), access_type: 'offline', prompt: 'consent', include_granted_scopes: 'true', state });
+      const params = new URLSearchParams({ client_id: process.env.GOOGLE_CLIENT_ID, redirect_uri: process.env.GOOGLE_REDIRECT_URI, response_type: 'code', scope: ['openid', 'email', 'https://www.googleapis.com/auth/classroom.courses.readonly', 'https://www.googleapis.com/auth/classroom.courseworkmaterials.readonly', 'https://www.googleapis.com/auth/classroom.coursework.me.readonly', 'https://www.googleapis.com/auth/drive.file'].join(' '), access_type: 'offline', prompt: 'consent', include_granted_scopes: 'true', state });
       res.setHeader('Location', `https://accounts.google.com/o/oauth2/v2/auth?${params}`);
       return res.status(302).end();
     }

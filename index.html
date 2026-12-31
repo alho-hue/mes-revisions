@@ -15,7 +15,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;700;900&family=JetBrains+Mono:wght@400;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="/style.css?v=14">
+  <link rel="stylesheet" href="/style.css?v=15">
 </head>
 <body>
   <header class="header">
@@ -37,7 +37,12 @@
     </div>
   </header>
   <main id="app" role="main" aria-label="Application de révisions"></main>
-  <script src="/account.js?v=14"></script>
+  <footer class="site-legal-footer">
+    <span>MES RÉVISIONS · TON ESPACE ÉTUDIANT</span>
+    <a href="/confidentialite.html">Confidentialité</a>
+    <a href="/conditions.html">Conditions d’utilisation</a>
+  </footer>
+  <script src="/account.js?v=15"></script>
   <script>
     (async () => {
       await window.account.ready;
@@ -51,7 +56,7 @@
         location.hash = 'compte';
       }
       else if (location.hash === '#compte') location.hash = '';
-      for (const source of ['/cours.js?v=14', '/app.js?v=14', '/ia.js?v=14', '/pwa.js?v=14']) {
+      for (const source of ['/cours.js?v=15', '/app.js?v=15', '/ia.js?v=15', '/pwa.js?v=15']) {
         await new Promise((resolve, reject) => {
           const script = document.createElement('script');
           script.src = source;

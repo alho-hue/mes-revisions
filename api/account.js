@@ -1,6 +1,7 @@
 const { randomBytes, createHash, scrypt: scryptCallback, timingSafeEqual } = require('node:crypto');
 const { promisify } = require('node:util');
 const { neon } = require('@neondatabase/serverless');
+const classroom = require('../lib/classroom');
 
 const scrypt = promisify(scryptCallback);
 const COOKIE = 'revision_session';
@@ -15,6 +16,7 @@ function database() {
 async function createSchema(sql) {
   await sql`CREATE TABLE IF NOT EXISTS revision_accounts (id TEXT PRIMARY KEY, email TEXT NOT NULL UNIQUE, display_name TEXT NOT NULL DEFAULT '', password_salt TEXT NOT NULL, password_hash TEXT NOT NULL, created_at TIMESTAMPTZ NOT NULL DEFAULT NOW())`;
   await sql`ALTER TABLE revision_accounts ADD COLUMN IF NOT EXISTS display_name TEXT NOT NULL DEFAULT ''`;
+  await sql`ALTER TABLE revision_accounts ADD COLUMN IF NOT EXISTS terms_accepted_at TIMESTAMPTZ`;
   await sql`CREATE TABLE IF NOT EXISTS revision_sessions (token_hash TEXT PRIMARY KEY, account_id TEXT NOT NULL REFERENCES revision_accounts(id) ON DELETE CASCADE, expires_at TIMESTAMPTZ NOT NULL)`;
   await sql`CREATE TABLE IF NOT EXISTS revision_data (account_id TEXT PRIMARY KEY REFERENCES revision_accounts(id) ON DELETE CASCADE, data JSONB NOT NULL DEFAULT '{}'::jsonb, updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW())`;
   await sql`CREATE TABLE IF NOT EXISTS revision_auth_limits (subject_hash TEXT PRIMARY KEY, window_started_at TIMESTAMPTZ NOT NULL, attempts INTEGER NOT NULL)`;
@@ -37,6 +39,11 @@ async function schema(sql) {
 }
 
 function tokenHash(value) { return createHash('sha256').update(value).digest('hex'); }
+function authSubjectHash(req, action) {
+  const forwarded = String(req.headers['x-real-ip'] || req.headers['x-forwarded-for'] || req.socket?.remoteAddress || 'unknown');
+  const ip = forwarded.split(',')[0].trim().slice(0, 200);
+  return tokenHash(`auth:${action}:${ip}`);
+}
 function cookieToken(req) {
   const header = String(req.headers.cookie || '');
   const pair = header.split(';').map(v => v.trim()).find(v => v.startsWith(`${COOKIE}=`));
@@ -77,11 +84,10 @@ async function accountFor(req, sql) {
 }
 
 async function allowAuthAttempt(sql, req, action) {
-  const forwarded = String(req.headers['x-real-ip'] || req.headers['x-forwarded-for'] || req.socket?.remoteAddress || 'unknown');
-  const ip = forwarded.split(',')[0].trim().slice(0, 200);
   const limit = action === 'register' ? 5 : 20;
   const windowMs = action === 'register' ? 60 * 60 * 1000 : 15 * 60 * 1000;
-  const subject = tokenHash(`auth:${action}:${ip}`);
+  await sql`DELETE FROM revision_auth_limits WHERE window_started_at < NOW() - INTERVAL '24 hours'`;
+  const subject = authSubjectHash(req, action);
   const rows = await sql`INSERT INTO revision_auth_limits (subject_hash, window_started_at, attempts) VALUES (${subject}, NOW(), 1) ON CONFLICT (subject_hash) DO UPDATE SET attempts = CASE WHEN revision_auth_limits.window_started_at <= NOW() - (${windowMs} * INTERVAL '1 millisecond') THEN 1 ELSE revision_auth_limits.attempts + 1 END, window_started_at = CASE WHEN revision_auth_limits.window_started_at <= NOW() - (${windowMs} * INTERVAL '1 millisecond') THEN NOW() ELSE revision_auth_limits.window_started_at END WHERE revision_auth_limits.window_started_at <= NOW() - (${windowMs} * INTERVAL '1 millisecond') OR revision_auth_limits.attempts < ${limit} RETURNING attempts`;
   return rows.length > 0;
 }
@@ -125,6 +131,7 @@ module.exports = async function account(req, res) {
       if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 254) return response(res, 400, { error: 'Adresse e-mail invalide.' });
       if (password.length < 8 || password.length > 128) return response(res, 400, { error: 'Le mot de passe doit contenir entre 8 et 128 caractères.' });
       if (action === 'register' && (name.length < 2 || name.length > 40 || /[<>\u0000-\u001f]/.test(name))) return response(res, 400, { error: 'Entre un nom de 2 à 40 caractères.' });
+      if (action === 'register' && body.termsAccepted !== true) return response(res, 400, { error: 'Lis et accepte les conditions et la politique de confidentialité pour créer ton compte.' });
       if (!await allowAuthAttempt(sql, req, action)) {
         res.setHeader('Retry-After', action === 'register' ? '3600' : '900');
         return response(res, 429, { error: 'Trop de tentatives depuis cette connexion. Attends un peu puis réessaie.' });
@@ -135,7 +142,7 @@ module.exports = async function account(req, res) {
         const hash = (await scrypt(password, salt, 64)).toString('hex');
         const id = randomBytes(16).toString('hex');
         try {
-          const rows = await sql`INSERT INTO revision_accounts (id, email, display_name, password_salt, password_hash) VALUES (${id}, ${email}, ${name}, ${salt}, ${hash}) RETURNING id, email, display_name AS name`;
+          const rows = await sql`INSERT INTO revision_accounts (id, email, display_name, password_salt, password_hash, terms_accepted_at) VALUES (${id}, ${email}, ${name}, ${salt}, ${hash}, NOW()) RETURNING id, email, display_name AS name`;
           user = rows[0];
           await sql`INSERT INTO revision_data (account_id, data) VALUES (${id}, '{}'::jsonb)`;
         } catch (error) {
@@ -159,6 +166,33 @@ module.exports = async function account(req, res) {
 
     const user = await accountFor(req, sql);
     if (!user) return response(res, 401, { error: 'Connecte-toi pour accéder à ton compte.' });
+    if (req.method === 'POST' && action === 'delete-account') {
+      const password = String(body.password || '');
+      if (password.length < 8 || password.length > 128) return response(res, 400, { error: 'Saisis ton mot de passe actuel pour confirmer la suppression.' });
+      if (!await allowAuthAttempt(sql, req, 'delete-account')) {
+        res.setHeader('Retry-After', '900');
+        return response(res, 429, { error: 'Trop de tentatives depuis cette connexion. Attends un peu puis réessaie.' });
+      }
+      const credentials = await sql`SELECT password_salt, password_hash FROM revision_accounts WHERE id = ${user.id} LIMIT 1`;
+      const record = credentials[0];
+      const supplied = Buffer.from((await scrypt(password, record?.password_salt || 'mes-revisions-delete-fallback-salt', 64)).toString('hex'), 'hex');
+      const expected = record ? Buffer.from(record.password_hash, 'hex') : Buffer.alloc(64);
+      if (!record || expected.length !== supplied.length || !timingSafeEqual(expected, supplied)) return response(res, 401, { error: 'Mot de passe incorrect.' });
+      await classroom.disconnect(sql, user.id);
+      const shares = await sql`SELECT code, challenges FROM revision_course_shares WHERE ${user.id} = ANY(member_ids)`;
+      for (const share of shares) {
+        const challenges = share.challenges && typeof share.challenges === 'object' && !Array.isArray(share.challenges) ? share.challenges : {};
+        for (const [challengeId, result] of Object.entries(challenges)) {
+          if (Array.isArray(result)) {
+            challenges[challengeId] = Object.fromEntries(result.filter(entry => entry && String(entry.accountId || '') !== user.id).map(entry => [String(entry.accountId || ''), entry]).filter(([accountId]) => accountId));
+          } else if (result && typeof result === 'object') delete result[user.id];
+        }
+        await sql`UPDATE revision_course_shares SET member_ids = array_remove(member_ids, ${user.id}), challenges = ${JSON.stringify(challenges)}::jsonb WHERE code = ${share.code}`;
+      }
+      await sql`DELETE FROM revision_accounts WHERE id = ${user.id}`;
+      setCookie(res, '', 0);
+      return response(res, 200, { ok: true, deleted: true });
+    }
     if (action === 'me') return response(res, 200, { user });
     if (action === 'sync' && req.method === 'GET') {
       const rows = await sql`SELECT data FROM revision_data WHERE account_id = ${user.id} LIMIT 1`;

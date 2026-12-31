@@ -27,16 +27,18 @@ Pour l’hébergement Vercel, ajouter `DATABASE_URL` et `GROQ_API_KEY` dans les 
 
 ## Google Classroom
 
-L’intégration permet de lister les classes actives, les ressources et les devoirs, puis d’importer leurs fichiers Google Drive dans le générateur de cours. Elle demande un client OAuth Web dans Google Cloud, les API Google Classroom et Google Drive activées, un écran de consentement configuré et ces variables d’environnement :
+L’intégration permet de lister les classes actives, les ressources et les devoirs, puis d’importer leurs pièces jointes dans le générateur de cours. Le sélecteur officiel Google demande l’autorisation pour chaque fichier Drive choisi; le site ne parcourt pas le reste du Drive. Elle demande un client OAuth Web, le sélecteur Google Drive et les API Classroom, Drive et Picker activés dans Google Cloud, ainsi que ces variables :
 
 - `GOOGLE_CLIENT_ID`
 - `GOOGLE_CLIENT_SECRET`
 - `GOOGLE_REDIRECT_URI` — l’URL publique du projet suivie de `/api/classroom-callback`
 - `CLASSROOM_TOKEN_ENCRYPTION_KEY` — clé aléatoire de 32 octets en base64 ou hexadécimal
+- `GOOGLE_CLOUD_PROJECT_NUMBER` — numéro public du projet Google Cloud, utilisé comme identifiant Picker
+- `GOOGLE_PICKER_API_KEY` — clé API restreinte aux API Google Picker et Drive, et aux référents HTTPS du site et de `docs.google.com`
 
-Pour créer le client OAuth Web, ouvre [Google Cloud Console · Identifiants](https://console.cloud.google.com/apis/credentials), configure l’écran de consentement, active les API Classroom et Drive, puis ajoute `https://revision-fr.vercel.app/api/classroom-callback` aux URI de redirection autorisés. Pour générer la clé de chiffrement, lance `node -e "console.log(require('node:crypto').randomBytes(32).toString('base64'))"` et colle le résultat dans `CLASSROOM_TOKEN_ENCRYPTION_KEY`.
+Le client OAuth utilise `openid`, `email`, les lectures Classroom nécessaires et `drive.file`. Le sélecteur Drive limite l’accès aux fichiers choisis par l’utilisateur. La portée `drive.file` évite la lecture globale de Drive. Les portées Classroom peuvent quand même demander une validation OAuth Google avant d’ouvrir l’application à tous les comptes. Pour le déploiement Vercel, garder les secrets OAuth et la clé de chiffrement en variables Secret. La clé Picker est publique par conception, mais doit être restreinte par API et par référents Web.
 
-Les jetons de renouvellement sont chiffrés côté serveur dans Neon. Le bouton Classroom reste désactivé tant que ces paramètres ne sont pas présents. L’import direct de pièces jointes demande la portée `drive.readonly`, qui couvre la lecture de tout Drive; Google la classe comme portée restreinte. Une publication ouverte à tous peut demander la vérification OAuth de Google et une évaluation de sécurité. [Scopes et vérification Drive](https://developers.google.com/workspace/drive/api/guides/api-specific-auth)
+Les jetons de renouvellement sont chiffrés côté serveur dans Neon. Avant chaque création IA à partir d’un document Classroom, le site explique que le texte choisi part au fournisseur IA configuré et demande une confirmation. L’utilisateur peut déconnecter Google ou supprimer son compte et les données associées. Les pages publiques de confidentialité et de conditions sont servies par `/confidentialite.html` et `/conditions.html`.
 
 ## Partage depuis un téléphone
 

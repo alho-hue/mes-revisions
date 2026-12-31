@@ -42,6 +42,45 @@ function chargerBibliotheque(url, nomGlobal) {
   return promise;
 }
 
+async function ouvrirGooglePicker(fileInfo) {
+  const response = await fetch('/api/classroom?action=picker-config', { credentials: 'same-origin', cache: 'no-store' });
+  const config = await response.json().catch(() => ({}));
+  if (!response.ok) throw Error(config.error || 'Impossible de préparer le sélecteur Google Drive.');
+  await chargerBibliotheque('https://apis.google.com/js/api.js', 'gapi');
+  await new Promise((resolve, reject) => {
+    window.gapi.load('picker', {
+      callback: resolve,
+      onerror: () => reject(Error('Le sélecteur Google Drive n’a pas pu démarrer.')),
+      ontimeout: () => reject(Error('Le chargement du sélecteur Google Drive a expiré.')),
+      timeout: 10_000
+    });
+  });
+  return new Promise((resolve, reject) => {
+    const pickerApi = window.google?.picker;
+    if (!pickerApi) { reject(Error('Le sélecteur Google Drive est indisponible.')); return; }
+    const view = new pickerApi.DocsView(pickerApi.ViewId.DOCS)
+      .setFileIds(String(fileInfo.id))
+      .setMode(pickerApi.DocsViewMode.LIST)
+      .setIncludeFolders(false);
+    const picker = new pickerApi.PickerBuilder()
+      .addView(view)
+      .setOAuthToken(config.accessToken)
+      .setDeveloperKey(config.apiKey)
+      .setAppId(String(config.appId))
+      .setOrigin(window.location.origin)
+      .setCallback(data => {
+        if (data.action === pickerApi.Action.CANCEL) resolve(null);
+        else if (data.action === pickerApi.Action.PICKED) {
+          const selected = data.docs?.[0];
+          if (!selected || String(selected.id) !== String(fileInfo.id)) reject(Error('Le fichier sélectionné ne correspond pas au document Classroom.'));
+          else resolve(selected);
+        } else if (data.action === pickerApi.Action.ERROR) reject(Error('Google Drive n’a pas pu ouvrir ce fichier.'));
+      })
+      .build();
+    picker.setVisible(true);
+  });
+}
+
 let perso = arr(lire('perso', []));
 
 function categorieCanonique(value) {
@@ -492,6 +531,14 @@ const VUES = {
           <h3>Mes cours</h3>
           ${perso.length ? `<ul class="account-course-list">${[...perso].sort((a,b)=>new Date(b.updatedAt||b.createdAt||0)-new Date(a.updatedAt||a.createdAt||0)).slice(0,8).map(course=>`<li><button type="button" data-go="${esc(course.id)}-lecons">${esc(course.titre)}</button><span>${esc(categorieCanonique(course.categorie))}${dateCours(course.updatedAt||course.createdAt)?` · ${esc(dateCours(course.updatedAt||course.createdAt))}`:''}</span></li>`).join('')}</ul>` : '<p>Tu n’as pas encore importé de cours.</p>'}
           <button class="bad" id="account-logout">Se déconnecter</button>
+          <section class="account-delete">
+            <h3>Supprimer mon compte</h3>
+            <p>Cette action efface ton compte, tes cours, tes notes, ta progression et tes partages. La connexion Google sera révoquée. Elle est définitive.</p>
+            <label for="account-delete-password">Mot de passe actuel</label>
+            <div class="password-field"><input class="field" id="account-delete-password" type="password" autocomplete="current-password"><button type="button" class="password-toggle" id="account-delete-password-toggle" aria-controls="account-delete-password" aria-label="Afficher le mot de passe" aria-pressed="false">Afficher</button></div>
+            <button type="button" class="bad" id="account-delete-button" ${window.account.state.offline ? 'disabled' : ''}>Supprimer définitivement mon compte</button>
+            <p class="account-status" id="account-delete-status" role="status">${window.account.state.offline ? 'Reconnecte-toi avant de supprimer le compte.' : ''}</p>
+          </section>
         </div>
       `;
       watchGreeting('#account-greeting', String(user.name || user.email.split('@')[0]));
@@ -508,6 +555,32 @@ const VUES = {
         button.textContent = 'Déconnexion…';
         try { await window.account.signOut(); location.reload(); }
         catch (error) { button.disabled = false; button.textContent = 'Se déconnecter'; q('#account-status').textContent = error.message; }
+      };
+      q('#account-delete-password-toggle').onclick = event => {
+        const input = q('#account-delete-password');
+        const toggle = event.currentTarget;
+        const visible = input.type === 'password';
+        input.type = visible ? 'text' : 'password';
+        toggle.textContent = visible ? 'Masquer' : 'Afficher';
+        toggle.setAttribute('aria-label', `${visible ? 'Masquer' : 'Afficher'} le mot de passe`);
+        toggle.setAttribute('aria-pressed', String(visible));
+      };
+      q('#account-delete-button').onclick = async event => {
+        const button = event.currentTarget;
+        const password = q('#account-delete-password').value;
+        const status = q('#account-delete-status');
+        if (!password) { status.textContent = 'Saisis ton mot de passe actuel.'; return; }
+        if (!window.confirm('Supprimer définitivement ton compte et toutes les données associées ? Cette action ne peut pas être annulée.')) return;
+        button.disabled = true;
+        status.textContent = 'Suppression du compte et révocation de Google…';
+        try {
+          await window.account.deleteAccount(password);
+          await window.account.signOut();
+          location.reload();
+        } catch (error) {
+          button.disabled = false;
+          status.textContent = error.message;
+        }
       };
       return;
     }
@@ -540,6 +613,9 @@ const VUES = {
               <button class="password-toggle" type="button" data-password-toggle="account-password-confirm" aria-controls="account-password-confirm" aria-label="Afficher la confirmation du mot de passe" aria-pressed="false">Afficher</button>
             </div>
           </div>
+          <div id="account-legal-row" class="account-legal-row">
+            <label class="account-legal-consent"><input id="account-legal-consent" type="checkbox" required> J’accepte les <a href="/conditions.html" target="_blank" rel="noopener noreferrer">conditions d’utilisation</a> et j’ai lu la <a href="/confidentialite.html" target="_blank" rel="noopener noreferrer">politique de confidentialité</a>.</label>
+          </div>
           <button class="on primary" id="account-submit" type="submit">Créer mon compte</button>
         </form>
         <p class="account-status" id="account-status" aria-live="polite">${esc(window.account.state.error ? `Comptes indisponibles : ${window.account.state.error}` : 'Mot de passe : 8 caractères minimum. Tes cours restent lisibles hors ligne après une première connexion sur cet appareil.')}</p>
@@ -553,6 +629,8 @@ const VUES = {
       q('#account-password').autocomplete = mode === 'login' ? 'current-password' : 'new-password';
       q('#account-confirm-row').hidden = mode === 'login';
       q('#account-password-confirm').required = mode === 'register';
+      q('#account-legal-row').hidden = mode === 'login';
+      q('#account-legal-consent').required = mode === 'register';
       q('#account-name-row').hidden = mode === 'login';
       q('#account-name').required = mode === 'register';
       q('#account-submit').textContent = mode === 'login' ? 'Me connecter' : 'Créer mon compte';
@@ -579,7 +657,7 @@ const VUES = {
         if (mode === 'register' && q('#account-password').value !== q('#account-password-confirm').value) {
           throw Error('Les deux mots de passe ne correspondent pas.');
         }
-        await window.account.signIn(mode, q('#account-email').value, q('#account-password').value, q('#account-name').value);
+        await window.account.signIn(mode, q('#account-email').value, q('#account-password').value, q('#account-name').value, mode === 'register' && q('#account-legal-consent').checked);
         status.textContent = 'Ton espace est prêt. Chargement de tes cours…';
         let pendingShare = '';
         try { pendingShare = sessionStorage.getItem('pending_shared_course') || ''; sessionStorage.removeItem('pending_shared_course'); } catch {}
@@ -763,16 +841,20 @@ const VUES = {
         materialList.querySelectorAll('[data-classroom-item]').forEach(button => button.onclick = async () => {
           const item = data.items[Number(button.dataset.classroomItem)];
           const fileInfo = item.files[Number(button.dataset.classroomFile)];
+          if (!window.confirm(`Google Drive partagera ce seul fichier avec Mes révisions. Son texte sera ensuite envoyé à l’IA configurée pour créer ta fiche. Continuer avec « ${fileInfo.name} » ?`)) return;
           button.disabled = true;
           const status = text => { classroomMessage.textContent = text; };
           try {
-            status(`Téléchargement de ${fileInfo.name} depuis Google Drive…`);
-            const fileResponse = await fetch(`/api/classroom?action=file&driveId=${encodeURIComponent(fileInfo.id)}`, { credentials: 'same-origin', cache: 'no-store' });
+            status('Choisis ce fichier dans Google Drive pour autoriser son accès à Mes révisions…');
+            const selectedFile = await ouvrirGooglePicker(fileInfo);
+            if (!selectedFile) { status('Import annulé. Aucun contenu de fichier n’a été lu.'); button.disabled = false; return; }
+            status(`Téléchargement de ${selectedFile.name || fileInfo.name} depuis Google Drive…`);
+            const fileResponse = await fetch(`/api/classroom?action=file&driveId=${encodeURIComponent(selectedFile.id)}`, { credentials: 'same-origin', cache: 'no-store' });
             if (!fileResponse.ok) { const error = await fileResponse.json().catch(() => ({})); throw Error(error.error || 'Téléchargement Google impossible.'); }
             const blob = await fileResponse.blob();
             const disposition = fileResponse.headers.get('content-disposition') || '';
             const encodedName = disposition.match(/filename\*=UTF-8''([^;]+)/i)?.[1];
-            const fileName = encodedName ? decodeURIComponent(encodedName) : fileInfo.name;
+            const fileName = encodedName ? decodeURIComponent(encodedName) : selectedFile.name || fileInfo.name;
             const file = new File([blob], fileName, { type: blob.type || fileInfo.mimeType });
             const id = await importer([file], q('#cible').value, status);
             location.hash = `${id}-lecons`;
@@ -782,6 +864,7 @@ const VUES = {
           const item = data.items[Number(button.dataset.classroomDescription)];
           const file = new File([`# ${item.title}\n\n${item.description}`], `${item.title.slice(0,80) || 'ressource'}.txt`, { type: 'text/plain' });
           button.disabled = true;
+          if (!window.confirm(`Le descriptif de « ${item.title} » sera envoyé à l’IA configurée pour créer ta fiche. Continuer ?`)) { button.disabled = false; return; }
           try { const id = await importer([file], q('#cible').value, text => classroomMessage.textContent = text); location.hash = `${id}-lecons`; }
           catch (error) { classroomMessage.textContent = error.message; button.disabled = false; }
         });
@@ -862,7 +945,7 @@ const VUES = {
       </div>
       <div class="q classroom-settings">
         <h3>Google Classroom</h3>
-        <p>Connecte ton compte Google pour parcourir tes classes et transformer les documents partagés en cours de révision. Google demande une autorisation de lecture seule de Drive pour importer les pièces jointes; cette portée couvre techniquement tous les fichiers Drive de ton compte, même si l’application ne liste que les ressources Classroom.</p>
+        <p>Connecte ton compte Google pour parcourir tes classes et transformer les documents partagés en cours de révision. Pour chaque pièce jointe, Google Drive te demande de choisir le fichier précis à partager avec Mes révisions; l’application n’a pas accès au reste de ton Drive.</p>
         <p id="classroom-status" role="status">Vérification de la connexion…</p>
         <div class="key-actions"><button type="button" class="on" id="classroom-connect">Connecter Google Classroom</button><button type="button" class="bad" id="classroom-disconnect" hidden>Déconnecter</button></div>
       </div>
@@ -943,6 +1026,7 @@ const VUES = {
       classroomDisconnect.hidden = !data.connected;
       if (!queryState) classroomStatus.textContent = !data.configured
         ? 'La connexion Google doit être configurée pour le site avant de pouvoir l’utiliser.'
+        : !data.pickerConfigured ? 'Le sélecteur Google Drive doit être configuré avant l’import des pièces jointes.'
         : data.connected ? `Connecté${data.email ? ` : ${data.email}` : ''}. Tes documents sont disponibles dans Importer.`
         : 'Pas encore connecté.';
     }).catch(error => { classroomConnect.disabled = true; if (!queryState) classroomStatus.textContent = error.message; });

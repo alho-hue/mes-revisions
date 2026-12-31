@@ -687,6 +687,10 @@ progress::-moz-progress-bar { border-radius: 999px; background: var(--green); }
 .account-welcome .account-switch { margin: 22px 0 17px; }
 .account-welcome .account-switch button { min-height: 46px; }
 .account-welcome #account-submit { width: 100%; min-height: 48px; margin-top: 18px; }
+.account-legal-row { margin-top: 12px; }
+.account-legal-consent { display: grid !important; grid-template-columns: auto minmax(0,1fr); gap: 9px; align-items: start; color: var(--muted); font-size: .88rem; font-weight: 600 !important; line-height: 1.5; }
+.account-legal-consent input { width: 18px; height: 18px; margin: 2px 0 0; accent-color: var(--ink); }
+.account-legal-consent a { color: var(--ink); }
 .password-field { position: relative; width: 100%; margin: 9px 0 13px; }
 .password-field .field { margin: 0; padding-right: 94px; }
 .password-toggle {
@@ -704,6 +708,23 @@ progress::-moz-progress-bar { border-radius: 999px; background: var(--green); }
 }
 .account-welcome [hidden] { display: none !important; }
 .account-welcome .account-status { margin: 14px 0 0; font-size: .92rem; }
+.account-delete { margin-top: 24px; padding: 16px; border: 2px solid var(--line); border-radius: var(--radius-small); background: var(--surface-soft); }
+.account-delete h3 { margin-top: 0; }
+.account-delete p { font-size: .9rem; }
+.account-delete > button { margin-top: 5px; }
+.policy-shell { width: min(100%, 860px); margin: 0 auto; padding: 24px 12px calc(48px + env(safe-area-inset-bottom, 0px)); }
+.policy-header { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 16px; }
+.policy-header a { text-decoration: none; }
+.policy-card { padding: clamp(18px, 4vw, 34px); border: 3px solid var(--line); border-radius: var(--radius); background: var(--surface); box-shadow: 6px 6px 0 var(--line); }
+.policy-card h1 { margin-top: 0; }
+.policy-card h2 { margin-top: 28px; }
+.policy-card h3 { margin-top: 20px; }
+.policy-card li { margin: 8px 0; color: var(--muted); line-height: 1.6; }
+.policy-card a { overflow-wrap: anywhere; }
+.policy-date { margin-top: 0; font: 700 .82rem/1.5 'JetBrains Mono', monospace; }
+.policy-notice { padding: 13px 15px; border: 2px solid var(--line); background: var(--yellow); color: var(--ink); }
+.site-legal-footer { display: flex; justify-content: center; flex-wrap: wrap; gap: 8px 20px; width: min(100%, var(--content-width)); margin: 0 auto; padding: 0 14px calc(24px + env(safe-area-inset-bottom, 0px)); color: var(--muted); font: 700 .72rem/1.5 'JetBrains Mono', monospace; }
+.site-legal-footer a { color: var(--ink); }
 .empty-courses { margin-top: 18px; }
 .empty-courses h2 { margin: 0 0 8px; }
 .empty-courses p { margin: 0 0 14px; }

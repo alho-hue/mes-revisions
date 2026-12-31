@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#ffe14b">
+  <meta name="description" content="Politique de confidentialité de Mes révisions : données de compte, Google Classroom, Google Drive et IA.">
+  <title>Confidentialité · Mes révisions</title>
+  <link rel="stylesheet" href="/style.css?v=15">
+</head>
+<body>
+  <main class="policy-shell">
+    <nav class="policy-header" aria-label="Navigation des règles">
+      <a href="/">← Retour à Mes révisions</a>
+      <a href="/conditions.html">Conditions d’utilisation →</a>
+    </nav>
+    <article class="policy-card">
+      <p class="welcome-eyebrow">MES RÉVISIONS · DONNÉES PERSONNELLES</p>
+      <h1>Politique de confidentialité</h1>
+      <p class="policy-date">Mise à jour : 31 décembre 2026</p>
+      <p>Cette page explique quelles données Mes révisions traite, pourquoi, où elles sont conservées et comment les supprimer. Mes révisions est un outil indépendant de révision scolaire.</p>
+
+      <h2>1. Contact</h2>
+      <p>Pour une question sur tes données ou une demande de confidentialité, écris à <a href="mailto:alhousseynid504@gmail.com">alhousseynid504@gmail.com</a>.</p>
+
+      <h2>2. Données traitées</h2>
+      <ul>
+        <li>Pour le compte : nom, adresse e-mail, empreinte dérivée du mot de passe et dates de session. Le mot de passe en clair n’est pas enregistré.</li>
+        <li>Pour les révisions : cours importés et générés, progression, favoris, notes, préférences, modèle IA et historique des conversations.</li>
+        <li>Pour le partage d’un cours : le cours choisi, les codes de partage, les noms et résultats de défi des membres du partage.</li>
+        <li>Pour une clé Groq personnelle : elle est utilisée depuis le navigateur pour les demandes IA et une copie est chiffrée dans les données du compte afin de la synchroniser entre appareils. Le chiffrement de synchronisation utilise le mot de passe du compte; la clé active existe aussi dans le stockage du navigateur.</li>
+        <li>Pour Google Classroom : l’adresse Google associée à la connexion, un jeton OAuth de renouvellement chiffré côté serveur, les classes, ressources et devoirs que tu demandes à afficher.</li>
+        <li>Pour limiter les tentatives abusives de connexion : un identifiant réseau haché et les compteurs de tentatives, supprimés après 24 heures lors d’une requête ultérieure de compte.</li>
+      </ul>
+
+      <h2>3. Google Classroom et Drive</h2>
+      <p>Si tu connectes Google, Mes révisions demande une lecture des classes, de leurs ressources et de leurs devoirs. Pour une pièce jointe Drive, le sélecteur officiel Google affiche le document Classroom visé et te demande de le partager avec l’application. La portée Drive utilisée est limitée aux fichiers sélectionnés; Mes révisions ne parcourt pas les autres fichiers de ton Drive.</p>
+      <p>Le contenu d’une pièce jointe est récupéré uniquement quand tu choisis « Créer une fiche ». Le document brut est transmis au navigateur pour lecture et extraction; le cours généré et enregistré dans ton compte reste disponible jusqu’à sa suppression ou à la suppression du compte. Déconnecter Google supprime le jeton chiffré de la base et demande à Google de le révoquer.</p>
+
+      <h2>4. Utilisation de l’IA</h2>
+      <p>Quand tu demandes une fiche ou une réponse, le texte concerné et les consignes sont envoyés à Groq, avec la clé Groq du site ou ta clé Groq personnelle. Pour une fiche créée depuis Google Classroom, le texte extrait n’est envoyé qu’après ton action de création. Mes révisions n’utilise pas ces contenus pour entraîner son propre modèle.</p>
+      <p>Groq indique que les données d’inférence ne sont normalement pas conservées, mais peut journaliser temporairement des entrées et sorties pour la fiabilité ou la prévention des abus, jusqu’à 30 jours. La conservation dépend aussi des réglages du compte Groq utilisé. Consulte la <a href="https://console.groq.com/docs/your-data" target="_blank" rel="noopener noreferrer">documentation Groq sur les données</a>.</p>
+
+      <h2>5. Stockage et prestataires</h2>
+      <p>Vercel héberge le site et ses fonctions serveur. Neon conserve les comptes, cours, réglages, partages et jetons Google chiffrés. Google fournit l’authentification et les API Classroom/Drive. Groq traite les demandes IA. Les données locales de cours et de notes peuvent aussi rester dans le navigateur pour la synchronisation et la lecture hors ligne. Ces prestataires reçoivent uniquement les données nécessaires au service demandé.</p>
+      <p>Mes révisions ne vend pas les données de compte, de cours ou Google et ne les utilise pas pour la publicité.</p>
+
+      <h2>6. Conservation, accès et suppression</h2>
+      <p>Les données du compte sont conservées tant que le compte existe. Tu peux déconnecter Google dans Réglages ou supprimer le compte depuis Mon compte. La suppression du compte efface le profil, les cours, notes, historiques et partages associés, retire tes résultats des défis partagés et demande la révocation du jeton Google. Elle ne peut pas retirer les copies qu’un autre membre a déjà téléchargées ou exportées. Pense aussi à effacer les données du navigateur si tu partages ton appareil.</p>
+
+      <h2>7. Sécurité</h2>
+      <p>Le site utilise HTTPS. Les mots de passe sont dérivés avec scrypt, les cookies de session sont HTTP-only et les jetons Google sont chiffrés côté serveur avec AES-256-GCM. Aucun système de sécurité ne peut garantir un risque nul; signale rapidement toute activité inhabituelle au contact indiqué ci-dessus.</p>
+
+      <h2>8. Modifications</h2>
+      <p>Si le fonctionnement ou les prestataires changent, cette page sera mise à jour avant que ces changements soient appliqués. La date en haut indique la version en vigueur.</p>
+    </article>
+  </main>
+</body>
+</html>
