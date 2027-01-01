@@ -679,13 +679,22 @@ const VUES = {
   'bloc-notes'() {
     const notes = notesCompte().sort((a,b)=>new Date(b.updatedAt||0)-new Date(a.updatedAt||0));
     let activeNote = notes[0] || null;
+    const noteListMarkup = (query = '') => {
+      const term = query.trim().toLocaleLowerCase('fr');
+      const matches = notes.filter(note => !term || [note.title, ...arr(note.tags), String(note.content || '').replace(/<[^>]*>/g, ' ')]
+        .join(' ').toLocaleLowerCase('fr').includes(term));
+      return matches.map(note=>`<button type="button" class="note-list-item ${activeNote?.id===note.id?'on':''}" data-note-open="${esc(note.id)}"><b>${esc(note.title||'Note sans titre')}</b><small>${esc(dateCours(note.updatedAt))}</small></button>`).join('')
+        || `<p>${term ? 'Aucune note ne correspond à cette recherche.' : 'Crée ta première note. Elle sera enregistrée avec ton compte.'}</p>`;
+    };
     const render = () => {
       const current = activeNote;
       app.innerHTML = titreRetour('📝 Mon bloc-notes') + `
         <div class="notes-layout">
           <aside class="q notes-sidebar" aria-label="Mes notes">
             <button type="button" class="on primary" id="note-new">＋ Nouvelle note</button>
-            <div class="notes-list">${notes.map(note=>`<button type="button" class="note-list-item ${current?.id===note.id?'on':''}" data-note-open="${esc(note.id)}"><b>${esc(note.title||'Note sans titre')}</b><small>${esc(dateCours(note.updatedAt))}</small></button>`).join('')||'<p>Crée ta première note. Elle sera enregistrée avec ton compte.</p>'}</div>
+            <label for="note-search">Rechercher dans mes notes</label>
+            <input class="field note-search" id="note-search" type="search" placeholder="Titre, tag ou texte…" autocomplete="off">
+            <div class="notes-list">${noteListMarkup()}</div>
           </aside>
           <section class="q note-editor-panel">
             ${current ? `
@@ -711,7 +720,13 @@ const VUES = {
         </div>`;
       q('#note-new')?.addEventListener('click', createNote);
       q('#note-create-empty')?.addEventListener('click', createNote);
-      app.querySelectorAll('[data-note-open]').forEach(button=>button.onclick=()=>{activeNote=notes.find(note=>note.id===button.dataset.noteOpen)||null;render();});
+      q('#note-search')?.addEventListener('input', event=>{q('.notes-list').innerHTML=noteListMarkup(event.currentTarget.value);});
+      q('.notes-list')?.addEventListener('click', event=>{
+        const button=event.target.closest('[data-note-open]');
+        if(!button)return;
+        activeNote=notes.find(note=>note.id===button.dataset.noteOpen)||null;
+        render();
+      });
       if (!current) return;
       let saveTimer;
       const save = () => {
