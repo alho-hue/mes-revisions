@@ -38,7 +38,10 @@ function normalizeMaterial(item, kind, id) {
     if (driveFile?.id) {
       const name = driveFile.title || 'Document';
       const mimeType = driveFile.mimeType || 'application/octet-stream';
-      const supported = IMPORTABLE_DRIVE_MIME_TYPES.has(mimeType) || /\.(pdf|pptx|txt|md|csv|c|h|py|java|js)$/i.test(name);
+      const hasSupportedExtension = /\.(pdf|pptx|txt|md|csv|c|h|py|java|js)$/i.test(name);
+      const hasAnyExtension = /\.[a-z0-9]{1,8}$/i.test(name);
+      const supported = IMPORTABLE_DRIVE_MIME_TYPES.has(mimeType)
+        || (mimeType === 'application/octet-stream' && (!hasAnyExtension || hasSupportedExtension));
       return { type: 'drive', id: driveFile.id, name, mimeType, supported, url: safeWebUrl(driveFile.url || driveFile.alternateLink) };
     }
     if (material.link) return { type: 'link', name: material.link.title || material.link.url, url: safeWebUrl(material.link.url) };
@@ -154,6 +157,16 @@ module.exports = async function classroomApi(req, res) {
         fileName += extension;
         mimeType = contentType;
       }
+      const extensions = {
+        'application/pdf': '.pdf',
+        'application/vnd.openxmlformats-officedocument.presentationml.presentation': '.pptx',
+        'text/plain': '.txt',
+        'text/markdown': '.md',
+        'text/csv': '.csv',
+        'application/csv': '.csv'
+      };
+      const extension = extensions[mimeType];
+      if (extension && !fileName.toLowerCase().endsWith(extension)) fileName += extension;
       const upstream = await classroom.googleFetch(sql, user.id, url);
       res.setHeader('Content-Type', mimeType);
       res.setHeader('Content-Disposition', `attachment; filename*=UTF-8''${encodeURIComponent(fileName)}`);
