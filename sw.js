@@ -1,13 +1,13 @@
-const CACHE_NAME = 'mes-revisions-v14';
+const CACHE_NAME = 'mes-revisions-v16';
 const APP_FILES = [
   '/',
   '/index.html',
-  '/style.css?v=14',
-  '/cours.js?v=14',
-  '/app.js?v=14',
-  '/ia.js?v=14',
-  '/account.js?v=14',
-  '/pwa.js?v=14',
+  '/style.css?v=16',
+  '/cours.js?v=16',
+  '/app.js?v=16',
+  '/ia.js?v=16',
+  '/account.js?v=16',
+  '/pwa.js?v=16',
   '/manifest.webmanifest',
   '/icons/apple-touch-icon.png',
   '/icons/icon-192.png',
