@@ -787,6 +787,7 @@ const VUES = {
       <div class="q classroom-import" id="classroom-import">
         <h2>Importer depuis Google Classroom</h2>
         <p id="classroom-import-status" role="status">Vérification de la connexion…</p>
+        <button type="button" class="on" id="classroom-open-settings" data-go="reglages" hidden>Gérer la connexion Google Classroom</button>
         <div class="classroom-import-controls" hidden style="display:none"><label for="classroom-course-select">Ma classe</label><select class="field" id="classroom-course-select"><option value="">Choisir une classe…</option></select><button type="button" id="classroom-load-materials">Afficher ses ressources</button></div>
         <div id="classroom-material-list" class="classroom-material-list"></div>
       </div>
@@ -812,11 +813,13 @@ const VUES = {
     const classroomMessage = q('#classroom-import-status');
     const classroomControls = classroomPanel.querySelector('.classroom-import-controls');
     const classroomCourseSelect = q('#classroom-course-select');
+    let classroomCourses = [];
     fetch('/api/classroom?action=status', { credentials: 'same-origin', cache: 'no-store' }).then(async response => {
       const data = await response.json().catch(() => ({}));
       if (!response.ok) throw Error(data.error || 'Vérification Google Classroom impossible.');
       if (!data.configured) classroomMessage.textContent = 'Connexion Google Classroom non configurée pour ce site.';
-      else if (!data.connected) classroomMessage.textContent = 'Connecte Google Classroom dans Réglages pour voir tes classes.';
+      else if (!data.connected) { classroomMessage.textContent = 'Connecte Google Classroom dans Réglages pour voir tes classes.'; q('#classroom-open-settings').hidden = false; }
+      else if (data.requiresReconnect) { classroomMessage.textContent = 'Reconnecte Google Classroom pour autoriser l’accès limité aux fichiers que tu choisis.'; q('#classroom-open-settings').hidden = false; }
       else {
         classroomMessage.textContent = 'Choisis une classe pour afficher ses ressources et fichiers.';
         classroomControls.hidden = false;
@@ -824,8 +827,9 @@ const VUES = {
         const coursesResponse = await fetch('/api/classroom?action=courses', { credentials: 'same-origin', cache: 'no-store' });
         const coursesData = await coursesResponse.json().catch(() => ({}));
         if (!coursesResponse.ok) throw Error(coursesData.error || 'Impossible de lire les classes Google.');
-        classroomCourseSelect.innerHTML = '<option value="">Choisir une classe…</option>' + coursesData.courses.map(course => `<option value="${esc(course.id)}">${esc(course.name)}${course.section ? ` · ${esc(course.section)}` : ''}</option>`).join('');
-        if (!coursesData.courses.length) classroomMessage.textContent = 'Aucune classe active trouvée sur ce compte Google.';
+        classroomCourses = Array.isArray(coursesData.courses) ? coursesData.courses : [];
+        classroomCourseSelect.innerHTML = '<option value="">Choisir une classe…</option>' + classroomCourses.map(course => `<option value="${esc(course.id)}">${esc(course.name)}${course.section ? ` · ${esc(course.section)}` : ''}${course.state === 'ARCHIVED' ? ' · Archivé' : course.state === 'PROVISIONED' ? ' · En préparation' : ''}</option>`).join('');
+        if (!classroomCourses.length) classroomMessage.textContent = 'Aucun cours accessible trouvé sur ce compte Google.';
       }
     }).catch(error => { classroomMessage.textContent = error.message; });
     q('#classroom-load-materials').onclick = async () => {
@@ -835,11 +839,49 @@ const VUES = {
         const response = await fetch(`/api/classroom?action=materials&courseId=${encodeURIComponent(classroomCourseSelect.value)}`, { credentials: 'same-origin', cache: 'no-store' });
         const data = await response.json().catch(() => ({}));
         if (!response.ok) throw Error(data.error || 'Impossible de lire les ressources de la classe.');
-        classroomMessage.textContent = data.items.length ? `${data.items.length} ressource(s) trouvée(s).` : 'Aucune ressource publiée dans cette classe.';
+        const items = Array.isArray(data.items) ? data.items : [];
+        classroomMessage.textContent = items.length ? `${items.length} ressource(s) trouvée(s).` : 'Aucune ressource publiée dans cette classe.';
         const materialList = q('#classroom-material-list');
-        materialList.innerHTML = data.items.map((item,index) => `<article class="classroom-material"><div><span class="tag">${esc(item.kind)}</span><h3>${esc(item.title)}</h3>${item.description ? `<p>${esc(item.description)}</p>` : ''}</div><div class="classroom-files">${item.files.map((file,fileIndex) => file.type === 'drive' ? `<button type="button" data-classroom-item="${index}" data-classroom-file="${fileIndex}">📄 Créer une fiche avec ${esc(file.name)}</button>` : `<a href="${esc(file.url)}" target="_blank" rel="noopener noreferrer">Ouvrir ${esc(file.name)} ↗</a>`).join('')}${!item.files.length && item.description.trim().length >= 60 ? `<button type="button" data-classroom-description="${index}">Créer une fiche depuis la description</button>` : ''}</div></article>`).join('');
+        const course = data.course || classroomCourses.find(item => String(item.id) === String(classroomCourseSelect.value)) || {};
+        const describedItems = items.filter(item => String(item.description || '').trim());
+        const completeDescriptionSource = [
+          `# ${course.name || 'Cours Google Classroom'}`,
+          course.section ? `Section : ${course.section}` : '',
+          course.subject ? `Matière : ${course.subject}` : '',
+          course.description ? `## Présentation du cours\n${course.description}` : '',
+          ...describedItems.map(item => `## ${item.kind} : ${item.title}\n${item.description}`)
+        ].filter(Boolean).join('\n\n');
+        const descriptionSource = completeDescriptionSource.slice(0, 16_000).replace(/[\uD800-\uDBFF]$/, '');
+        const descriptionWasTruncated = descriptionSource.length < completeDescriptionSource.length;
+        const canCreateFromDescriptions = descriptionSource.replace(/\s/g, '').length >= 60;
+        const itemsHtml = items.map((item,index) => {
+          const files = Array.isArray(item.files) ? item.files : [];
+          const fileActions = files.map((file,fileIndex) => {
+            if (file.type === 'drive' && file.supported !== false) return `<button type="button" data-classroom-item="${index}" data-classroom-file="${fileIndex}">📄 Créer une fiche avec ${esc(file.name)}</button>`;
+            if (file.url) return `<a href="${esc(file.url)}" target="_blank" rel="noopener noreferrer">Ouvrir ${esc(file.name)}${file.type === 'drive' && file.supported === false ? ' (format non importable)' : ''} ↗</a>`;
+            return `<span>${esc(file.name)} — format non importable</span>`;
+          }).join('');
+          const itemLink = item.link ? `<a href="${esc(item.link)}" target="_blank" rel="noopener noreferrer">Ouvrir la publication ↗</a>` : '';
+          const descriptionAction = String(item.description || '').trim().length >= 60 ? `<button type="button" data-classroom-description="${index}">Créer une fiche depuis la description</button>` : '';
+          return `<article class="classroom-material"><div><span class="tag">${esc(item.kind)}</span><h3>${esc(item.title)}</h3>${item.description ? `<p>${esc(item.description)}</p>` : ''}</div><div class="classroom-files">${itemLink}${fileActions}${descriptionAction}</div></article>`;
+        }).join('');
+        const courseLink = course.link ? `<a href="${esc(course.link)}" target="_blank" rel="noopener noreferrer">Ouvrir dans Google Classroom ↗</a>` : '';
+        const descriptionHint = descriptionWasTruncated ? '<p class="classroom-summary-hint">Les descriptions dépassent cette limite; importe les documents séparément pour continuer.</p>' : '';
+        const summaryAction = canCreateFromDescriptions ? '<button type="button" id="classroom-create-summary">✨ Créer un cours IA avec les descriptions de cette classe</button>' : '';
+        materialList.innerHTML = `<section class="classroom-course-summary"><div><span class="tag">${esc(course.state === 'ARCHIVED' ? 'Cours archivé' : course.state === 'PROVISIONED' ? 'Cours en préparation' : 'Cours Google Classroom')}</span><h3>${esc(course.name || 'Cours sélectionné')}</h3>${course.section ? `<p>${esc(course.section)}${course.subject ? ` · ${esc(course.subject)}` : ''}</p>` : ''}<p class="classroom-summary-hint">L’IA utilise la présentation et les consignes Classroom (maximum 16 000 caractères). Les pièces jointes se traitent avec leur bouton.</p>${descriptionHint}</div><div class="classroom-files">${courseLink}${summaryAction}</div></section>${itemsHtml}`;
+        q('#classroom-create-summary')?.addEventListener('click', async event => {
+          const button = event.currentTarget;
+          if (!window.confirm(`Les descriptions et consignes visibles de « ${course.name || 'ce cours'} » seront envoyées à l’IA configurée pour créer un cours de révision. Les pièces jointes ne sont pas incluses dans cette action. Continuer ?`)) return;
+          button.disabled = true;
+          try {
+            const safeName = String(course.name || 'cours-classroom').replace(/[\\/:*?"<>|]/g, '-').slice(0, 80);
+            const file = new File([descriptionSource], `${safeName}.txt`, { type: 'text/plain' });
+            const id = await importer([file], q('#cible').value, text => classroomMessage.textContent = text);
+            location.hash = `${id}-lecons`;
+          } catch (error) { classroomMessage.textContent = error.message; button.disabled = false; }
+        });
         materialList.querySelectorAll('[data-classroom-item]').forEach(button => button.onclick = async () => {
-          const item = data.items[Number(button.dataset.classroomItem)];
+          const item = items[Number(button.dataset.classroomItem)];
           const fileInfo = item.files[Number(button.dataset.classroomFile)];
           if (!window.confirm(`Google Drive partagera ce seul fichier avec Mes révisions. Son texte sera ensuite envoyé à l’IA configurée pour créer ta fiche. Continuer avec « ${fileInfo.name} » ?`)) return;
           button.disabled = true;
@@ -861,7 +903,7 @@ const VUES = {
           } catch (error) { classroomMessage.textContent = error.message; button.disabled = false; }
         });
         materialList.querySelectorAll('[data-classroom-description]').forEach(button => button.onclick = async () => {
-          const item = data.items[Number(button.dataset.classroomDescription)];
+          const item = items[Number(button.dataset.classroomDescription)];
           const file = new File([`# ${item.title}\n\n${item.description}`], `${item.title.slice(0,80) || 'ressource'}.txt`, { type: 'text/plain' });
           button.disabled = true;
           if (!window.confirm(`Le descriptif de « ${item.title} » sera envoyé à l’IA configurée pour créer ta fiche. Continuer ?`)) { button.disabled = false; return; }
@@ -947,7 +989,7 @@ const VUES = {
         <h3>Google Classroom</h3>
         <p>Connecte ton compte Google pour parcourir tes classes et transformer les documents partagés en cours de révision. Pour chaque pièce jointe, Google Drive te demande de choisir le fichier précis à partager avec Mes révisions; l’application n’a pas accès au reste de ton Drive.</p>
         <p id="classroom-status" role="status">Vérification de la connexion…</p>
-        <div class="key-actions"><button type="button" class="on" id="classroom-connect">Connecter Google Classroom</button><button type="button" class="bad" id="classroom-disconnect" hidden>Déconnecter</button></div>
+        <div class="key-actions"><button type="button" class="on" id="classroom-connect" disabled>Connecter Google Classroom</button><button type="button" class="bad" id="classroom-disconnect" hidden>Déconnecter</button></div>
       </div>
       <div class="q">
         <label style="font-weight:700;display:block;margin-bottom:8px">🤖 Modèle IA</label>
@@ -1013,6 +1055,7 @@ const VUES = {
     const classroomStatus = q('#classroom-status');
     const classroomConnect = q('#classroom-connect');
     const classroomDisconnect = q('#classroom-disconnect');
+    let classroomNeedsReconnect = false;
     const queryState = new URLSearchParams(location.search).get('classroom');
     if (queryState) {
       classroomStatus.textContent = queryState === 'connected' ? 'Google Classroom connecté.' : queryState === 'cancelled' ? 'Connexion annulée.' : 'Connexion Google incomplète. Vérifie la configuration puis réessaie.';
@@ -1021,16 +1064,28 @@ const VUES = {
     fetch('/api/classroom?action=status', { credentials: 'same-origin', cache: 'no-store' }).then(async response => {
       const data = await response.json().catch(() => ({}));
       if (!response.ok) throw Error(data.error || 'État Google Classroom indisponible.');
+      classroomNeedsReconnect = Boolean(data.requiresReconnect);
       classroomConnect.disabled = !data.configured;
-      classroomConnect.textContent = data.connected ? 'Reconnecter Google Classroom' : 'Connecter Google Classroom';
+      classroomConnect.textContent = data.requiresReconnect ? 'Déconnecter puis reconnecter Google' : data.connected ? 'Reconnecter Google Classroom' : 'Connecter Google Classroom';
       classroomDisconnect.hidden = !data.connected;
       if (!queryState) classroomStatus.textContent = !data.configured
         ? 'La connexion Google doit être configurée pour le site avant de pouvoir l’utiliser.'
         : !data.pickerConfigured ? 'Le sélecteur Google Drive doit être configuré avant l’import des pièces jointes.'
+        : data.requiresReconnect ? 'L’ancienne autorisation Drive doit être révoquée. Clique ici pour déconnecter, puis reconnecte ton compte avec un accès limité aux fichiers choisis.'
         : data.connected ? `Connecté${data.email ? ` : ${data.email}` : ''}. Tes documents sont disponibles dans Importer.`
         : 'Pas encore connecté.';
     }).catch(error => { classroomConnect.disabled = true; if (!queryState) classroomStatus.textContent = error.message; });
-    classroomConnect.onclick = () => { location.href = '/api/classroom?action=connect'; };
+    classroomConnect.onclick = async () => {
+      if (!classroomNeedsReconnect) { location.href = '/api/classroom?action=connect'; return; }
+      classroomConnect.disabled = true;
+      classroomStatus.textContent = 'Révocation de l’ancienne autorisation Drive…';
+      try {
+        const response = await fetch('/api/classroom', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'disconnect' }) });
+        const data = await response.json().catch(() => ({}));
+        if (!response.ok) throw Error(data.error || 'Impossible de révoquer l’ancienne autorisation Drive.');
+        location.href = '/api/classroom?action=connect';
+      } catch (error) { classroomStatus.textContent = error.message; classroomConnect.disabled = false; }
+    };
     classroomDisconnect.onclick = async () => {
       classroomDisconnect.disabled = true;
       try {

@@ -31,7 +31,7 @@ module.exports = async function classroomCallback(req, res) {
       email = (await profile.json()).email || '';
     } catch { /* the Classroom connection itself can still succeed */ }
     tokens.expiry_date = Date.now() + Number(tokens.expires_in || 3600) * 1000;
-    await classroom.store(sql, user.id, tokens, email, tokens.scope || '');
+    await classroom.store(sql, user.id, tokens, email, tokens.scope || classroom.SCOPES.join(' '));
     res.setHeader('Location', '/?classroom=connected#reglages');
     return res.status(302).end();
   } catch (error) {

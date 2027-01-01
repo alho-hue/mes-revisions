@@ -9,6 +9,14 @@ function safeWebUrl(value) {
     return ['http:', 'https:'].includes(url.protocol) ? url.toString() : '';
   } catch { return ''; }
 }
+const IMPORTABLE_DRIVE_MIME_TYPES = new Set([
+  'application/pdf',
+  'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+  'application/vnd.google-apps.document',
+  'application/vnd.google-apps.presentation',
+  'application/vnd.google-apps.spreadsheet',
+  'text/plain', 'text/markdown', 'text/csv', 'application/csv'
+]);
 async function listPages(sql, accountId, baseUrl, property) {
   const values = [];
   let pageToken = '';
@@ -22,6 +30,31 @@ async function listPages(sql, accountId, baseUrl, property) {
     if (!pageToken) break;
   }
   return values;
+}
+function normalizeMaterial(item, kind, id) {
+  const rawMaterials = Array.isArray(item.materials) ? item.materials : [];
+  const files = rawMaterials.map(material => {
+    const driveFile = material.driveFile?.driveFile || material.driveFile;
+    if (driveFile?.id) {
+      const name = driveFile.title || 'Document';
+      const mimeType = driveFile.mimeType || 'application/octet-stream';
+      const supported = IMPORTABLE_DRIVE_MIME_TYPES.has(mimeType) || /\.(pdf|pptx|txt|md|csv|c|h|py|java|js)$/i.test(name);
+      return { type: 'drive', id: driveFile.id, name, mimeType, supported, url: safeWebUrl(driveFile.url || driveFile.alternateLink) };
+    }
+    if (material.link) return { type: 'link', name: material.link.title || material.link.url, url: safeWebUrl(material.link.url) };
+    if (material.youtubeVideo) return { type: 'link', name: material.youtubeVideo.title || 'Vidéo', url: safeWebUrl(material.youtubeVideo.alternateLink) };
+    if (material.form) return { type: 'link', name: material.form.title || 'Google Forms', url: safeWebUrl(material.form.formUrl) };
+    return null;
+  }).filter(file => file && (file.type === 'drive' ? validId(file.id) : file.url));
+  return {
+    id: String(item.id || id || ''),
+    kind,
+    updatedAt: item.updateTime || item.creationTime || '',
+    title: item.title || 'Document sans titre',
+    description: item.description || '',
+    link: safeWebUrl(item.alternateLink),
+    files
+  };
 }
 
 module.exports = async function classroomApi(req, res) {
@@ -48,15 +81,21 @@ module.exports = async function classroomApi(req, res) {
 
     if (action === 'status' && req.method === 'GET') {
       const rows = classroom.configured()
-        ? await sql`SELECT google_email, connected_at FROM revision_google_classroom WHERE account_id = ${user.id} LIMIT 1`
+        ? await sql`SELECT google_email, connected_at, scopes FROM revision_google_classroom WHERE account_id = ${user.id} LIMIT 1`
         : [];
-      return json(res, 200, { configured: classroom.configured(), pickerConfigured: classroom.pickerConfigured(), connected: rows.length > 0, email: rows[0]?.google_email || '', connectedAt: rows[0]?.connected_at || null });
+      const connected = rows.length > 0;
+      const hasDriveFileScope = classroom.hasNarrowDriveScope(rows[0]?.scopes);
+      return json(res, 200, { configured: classroom.configured(), pickerConfigured: classroom.pickerConfigured(), connected, requiresReconnect: connected && !hasDriveFileScope, email: rows[0]?.google_email || '', connectedAt: rows[0]?.connected_at || null });
     }
     if (action === 'picker-config' && req.method === 'GET') {
       if (!classroom.configured()) return json(res, 503, { error: 'La connexion Google Classroom doit être configurée par l’administrateur du site.' });
       if (!classroom.pickerConfigured()) return json(res, 503, { error: 'Le sélecteur sécurisé Google Drive n’est pas encore configuré.' });
-      const accessToken = await classroom.accessToken(sql, user.id);
       const stored = await classroom.getStored(sql, user.id);
+      const grantedScopes = [stored?.scope, stored?.scopes].filter(Boolean).join(' ');
+      if (!classroom.hasNarrowDriveScope(grantedScopes)) {
+        return json(res, 409, { error: 'Déconnecte puis reconnecte Google Classroom dans Réglages pour remplacer l’ancienne autorisation Drive par l’accès limité au fichier choisi.' });
+      }
+      const accessToken = await classroom.accessToken(sql, user.id);
       return json(res, 200, {
         accessToken,
         expiresAt: Number(stored?.expiry_date || Date.now() + 3_600_000),
@@ -68,7 +107,7 @@ module.exports = async function classroomApi(req, res) {
       if (!classroom.configured()) return json(res, 503, { error: 'La connexion Google Classroom doit être configurée par l’administrateur du site.' });
       const state = randomBytes(32).toString('base64url');
       classroom.secureCookie(req, res, classroom.STATE_COOKIE, state, 600);
-      const params = new URLSearchParams({ client_id: process.env.GOOGLE_CLIENT_ID, redirect_uri: process.env.GOOGLE_REDIRECT_URI, response_type: 'code', scope: ['openid', 'email', 'https://www.googleapis.com/auth/classroom.courses.readonly', 'https://www.googleapis.com/auth/classroom.courseworkmaterials.readonly', 'https://www.googleapis.com/auth/classroom.coursework.me.readonly', 'https://www.googleapis.com/auth/drive.file'].join(' '), access_type: 'offline', prompt: 'consent', include_granted_scopes: 'true', state });
+      const params = new URLSearchParams({ client_id: process.env.GOOGLE_CLIENT_ID, redirect_uri: process.env.GOOGLE_REDIRECT_URI, response_type: 'code', scope: classroom.SCOPES.join(' '), access_type: 'offline', prompt: 'consent', include_granted_scopes: 'true', state });
       res.setHeader('Location', `https://accounts.google.com/o/oauth2/v2/auth?${params}`);
       return res.status(302).end();
     }
@@ -78,26 +117,23 @@ module.exports = async function classroomApi(req, res) {
     }
     if (action === 'courses' && req.method === 'GET') {
       if (!classroom.configured()) return json(res, 503, { error: 'Google Classroom n’est pas encore configuré pour le site.' });
-      const courses = await listPages(sql, user.id, 'https://classroom.googleapis.com/v1/courses?courseStates=ACTIVE&pageSize=100&orderBy=updateTime%20desc', 'courses');
-      return json(res, 200, { courses: courses.map(course => ({ id: course.id, name: course.name || 'Cours sans nom', section: course.section || '', subject: course.subject || '', link: course.alternateLink || '' })) });
+      const courses = await listPages(sql, user.id, 'https://classroom.googleapis.com/v1/courses?pageSize=100', 'courses');
+      courses.sort((a, b) => String(b.updateTime || b.creationTime || '').localeCompare(String(a.updateTime || a.creationTime || '')));
+      return json(res, 200, { courses: courses.map(course => ({ id: course.id, name: course.name || 'Cours sans nom', section: course.section || '', subject: course.subject || '', description: course.description || '', state: course.courseState || 'ACTIVE', link: safeWebUrl(course.alternateLink) })) });
     }
     if (action === 'materials' && req.method === 'GET') {
       const courseId = String(req.query?.courseId || '');
       if (!validId(courseId)) return json(res, 400, { error: 'Cours Google invalide.' });
-      const [materials, work] = await Promise.all([
+      const [courseResponse, materials, work] = await Promise.all([
+        classroom.googleFetch(sql, user.id, `https://classroom.googleapis.com/v1/courses/${encodeURIComponent(courseId)}`),
         listPages(sql, user.id, `https://classroom.googleapis.com/v1/courses/${encodeURIComponent(courseId)}/courseWorkMaterials?pageSize=100&orderBy=updateTime%20desc`, 'courseWorkMaterial'),
         listPages(sql, user.id, `https://classroom.googleapis.com/v1/courses/${encodeURIComponent(courseId)}/courseWork?pageSize=100&orderBy=updateTime%20desc`, 'courseWork')
       ]);
-      const normalize = (item, kind) => ({
-        id: item.id,
-        kind,
-        updatedAt: item.updateTime || item.creationTime || '',
-        title: item.title || 'Document sans titre',
-        description: item.description || '',
-        link: item.alternateLink || '',
-        files: (item.materials || []).map(material => material.driveFile?.driveFile ? ({ type: 'drive', id: material.driveFile.driveFile.id, name: material.driveFile.driveFile.title || 'Document', mimeType: material.driveFile.driveFile.mimeType || 'application/octet-stream' }) : material.link ? ({ type: 'link', name: material.link.title || material.link.url, url: safeWebUrl(material.link.url) }) : material.youtubeVideo ? ({ type: 'link', name: material.youtubeVideo.title || 'Vidéo', url: safeWebUrl(material.youtubeVideo.alternateLink) }) : null).filter(file => file && (file.type === 'drive' ? validId(file.id) : file.url))
-      });
-      return json(res, 200, { items: [...materials.map(item => normalize(item, 'Ressource')), ...work.map(item => normalize(item, 'Travail'))].sort((a, b) => String(b.updatedAt).localeCompare(String(a.updatedAt))) });
+      const course = await courseResponse.json();
+      const courseMaterials = (course.courseMaterialSets || []).flatMap((set, setIndex) => (set.materials || []).length ? [normalizeMaterial({ id: `course-material-${setIndex + 1}`, title: set.title || 'Ressources de la classe', materials: set.materials }, 'Matériel du cours')] : []);
+      const items = [...courseMaterials, ...materials.map(item => normalizeMaterial(item, 'Ressource')), ...work.map(item => normalizeMaterial(item, 'Travail'))]
+        .sort((a, b) => String(b.updatedAt).localeCompare(String(a.updatedAt)));
+      return json(res, 200, { course: { id: course.id, name: course.name || 'Cours sans nom', section: course.section || '', subject: course.subject || '', description: course.description || '', state: course.courseState || 'ACTIVE', link: safeWebUrl(course.alternateLink) }, items });
     }
     if (action === 'file' && req.method === 'GET') {
       const driveId = String(req.query?.driveId || '');

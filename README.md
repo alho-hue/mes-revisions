@@ -27,7 +27,7 @@ Pour l’hébergement Vercel, ajouter `DATABASE_URL` et `GROQ_API_KEY` dans les 
 
 ## Google Classroom
 
-L’intégration permet de lister les classes actives, les ressources et les devoirs, puis d’importer leurs pièces jointes dans le générateur de cours. Le sélecteur officiel Google demande l’autorisation pour chaque fichier Drive choisi; le site ne parcourt pas le reste du Drive. Elle demande un client OAuth Web, le sélecteur Google Drive et les API Classroom, Drive et Picker activés dans Google Cloud, ainsi que ces variables :
+L’intégration liste les cours Classroom accessibles (actifs, archivés et en préparation), les ressources de la classe, les documents, les liens, les formulaires et les devoirs. L’IA peut créer un cours depuis les descriptions Classroom ou depuis un fichier Drive choisi. Le sélecteur officiel Google demande l’autorisation pour chaque fichier Drive choisi; le site ne parcourt pas le reste du Drive. Elle demande un client OAuth Web, le sélecteur Google Drive et les API Classroom, Drive et Picker activés dans Google Cloud, ainsi que ces variables :
 
 - `GOOGLE_CLIENT_ID`
 - `GOOGLE_CLIENT_SECRET`
@@ -38,7 +38,9 @@ L’intégration permet de lister les classes actives, les ressources et les dev
 
 Le client OAuth utilise `openid`, `email`, les lectures Classroom nécessaires et `drive.file`. Le sélecteur Drive limite l’accès aux fichiers choisis par l’utilisateur. La portée `drive.file` évite la lecture globale de Drive. Les portées Classroom peuvent quand même demander une validation OAuth Google avant d’ouvrir l’application à tous les comptes. Pour le déploiement Vercel, garder les secrets OAuth et la clé de chiffrement en variables Secret. La clé Picker est publique par conception, mais doit être restreinte par API et par référents Web.
 
-Les jetons de renouvellement sont chiffrés côté serveur dans Neon. Avant chaque création IA à partir d’un document Classroom, le site explique que le texte choisi part au fournisseur IA configuré et demande une confirmation. L’utilisateur peut déconnecter Google ou supprimer son compte et les données associées. Les pages publiques de confidentialité et de conditions sont servies par `/confidentialite.html` et `/conditions.html`.
+Les jetons de renouvellement sont chiffrés côté serveur dans Neon. Avant chaque création IA à partir d’un document ou de descriptions Classroom, le site explique quelles données partent au fournisseur IA configuré et demande une confirmation. L’utilisateur peut déconnecter Google ou supprimer son compte et les données associées. Les pages publiques de confidentialité et de conditions sont servies par `/confidentialite.html` et `/conditions.html`.
+
+**Disponibilité OAuth :** tant que l’application Google OAuth est à l’état « Test », seuls les comptes ajoutés comme utilisateurs de test peuvent connecter Classroom. L’accès aux autres comptes exige la publication et, pour les portées sensibles, la validation Google. La publication du site Vercel seule ne change pas cette restriction.
 
 ## Partage depuis un téléphone
 
